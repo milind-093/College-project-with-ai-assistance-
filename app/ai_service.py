@@ -19,25 +19,37 @@ def _format_exception(exc: Exception) -> str:
     return f"{exc_name}: {exc_detail[:140]}"
 
 
+def _collect_strings(obj, out: list[str]) -> None:
+    if isinstance(obj, str):
+        s = obj.strip()
+        if s and not s.startswith(("http://", "https://")) and len(s) > 1:
+            out.append(s)
+    elif isinstance(obj, list):
+        for item in obj:
+            _collect_strings(item, out)
+    elif isinstance(obj, dict):
+        for key in ("output_text", "text", "content", "outputs", "output", "message", "candidates", "response"):
+            if key in obj:
+                _collect_strings(obj[key], out)
+
+
 def _extract_interaction_text(data: dict) -> str:
+    if not isinstance(data, dict):
+        return ""
     if isinstance(data.get("output_text"), str) and data["output_text"].strip():
         return data["output_text"].strip()
 
-    outputs = data.get("outputs")
-    if isinstance(outputs, list):
-        parts = []
-        for item in outputs:
-            if isinstance(item, dict):
-                if isinstance(item.get("text"), str) and item["text"].strip():
-                    parts.append(item["text"].strip())
-                elif isinstance(item.get("content"), list):
-                    for c in item["content"]:
-                        if isinstance(c, dict) and isinstance(c.get("text"), str):
-                            parts.append(c["text"].strip())
-        if parts:
-            return chr(10).join(parts).strip()
+    collected: list[str] = []
+    _collect_strings(data, collected)
 
-    return ""
+    seen = set()
+    unique = []
+    for item in collected:
+        if item not in seen:
+            seen.add(item)
+            unique.append(item)
+
+    return chr(10).join(unique).strip()
 
 
 def _offline_rag_fallback(query: str, retrieved_chunks: list[dict], ist_now: str, diag_note: str = "") -> str:
@@ -79,7 +91,7 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
 
     if settings.GEMINI_API_KEY and not settings.GEMINI_API_KEY.startswith("your_"):
         candidate_models = []
-        for m in [settings.GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]:
+        for m in [settings.GEMINI_MODEL, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]:
             if m and m not in candidate_models:
                 candidate_models.append(m)
 
@@ -143,3 +155,4 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
         "reply": sanitize_output(_offline_rag_fallback(safe_query, retrieved, ist_now, last_error)),
         "provider": "Campus Helpdesk (Offline Fallback)",
     }
+
