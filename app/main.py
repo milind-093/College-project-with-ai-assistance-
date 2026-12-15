@@ -98,6 +98,10 @@ class StaffCreateRequest(BaseModel):
     department: str = Field(..., min_length=2, max_length=100)
 
 
+class AdminPasswordResetRequest(BaseModel):
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
 class ChatTurn(BaseModel):
     role: str
     content: str
@@ -537,6 +541,30 @@ def submit_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
     }
 
 
+@app.get("/api/staff/students")
+def staff_list_admitted_students(user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
+    q = db.query(AdmissionInquiry).filter(AdmissionInquiry.status == "Admitted")
+    if user["role"] != "admin":
+        q = q.filter(AdmissionInquiry.department == user["department"])
+    rows = q.order_by(AdmissionInquiry.roll_number.asc()).all()
+    return {
+        "total_students": len(rows),
+        "department": "All Departments" if user["role"] == "admin" else user["department"],
+        "students": [
+            {
+                "id": r.id,
+                "roll_number": r.roll_number,
+                "full_name": r.full_name,
+                "department": r.department,
+                "class_year": r.class_year,
+                "program": r.program,
+                "phone": r.phone,
+            }
+            for r in rows
+        ],
+    }
+
+
 @app.get("/api/staff/doubts")
 def staff_list_my_doubts(user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
     lecs = db.query(LectureSchedule).all()
@@ -765,24 +793,59 @@ def admin_create_staff(payload: StaffCreateRequest, _: dict = Depends(require_ad
     return {"status": "created", "id": user.id}
 
 
-FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+@app.patch("/api/admin/staff/{staff_id}/password")
+def admin_set_staff_password(
+    staff_id: int,
+    payload: AdminPasswordResetRequest,
+    _: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    target_user = db.query(StaffUser).filter(StaffUser.id == staff_id).first()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Staff user not found")
+    target_user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    return {"status": "password_updated", "message": f"Password updated for {target_user.full_name}"}
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = BASE_DIR / "frontend" if (BASE_DIR / "frontend" / "index.html").exists() else BASE_DIR
+
 (FRONTEND_DIR / "uploads").mkdir(parents=True, exist_ok=True)
-app.mount("/css", StaticFiles(directory=str(FRONTEND_DIR / "css")), name="css")
-app.mount("/js", StaticFiles(directory=str(FRONTEND_DIR / "js")), name="js")
-app.mount("/icons", StaticFiles(directory=str(FRONTEND_DIR / "icons")), name="icons")
+if (FRONTEND_DIR / "css").exists():
+    app.mount("/css", StaticFiles(directory=str(FRONTEND_DIR / "css")), name="css")
+if (FRONTEND_DIR / "js").exists():
+    app.mount("/js", StaticFiles(directory=str(FRONTEND_DIR / "js")), name="js")
+if (FRONTEND_DIR / "icons").exists():
+    app.mount("/icons", StaticFiles(directory=str(FRONTEND_DIR / "icons")), name="icons")
 app.mount("/uploads", StaticFiles(directory=str(FRONTEND_DIR / "uploads")), name="uploads")
+
+
+@app.get("/css/style.css")
+def fallback_css():
+    p = FRONTEND_DIR / "css" / "style.css"
+    return FileResponse(str(p if p.exists() else BASE_DIR / "style.css"), media_type="text/css")
+
+
+@app.get("/js/app.js")
+def fallback_js():
+    p = FRONTEND_DIR / "js" / "app.js"
+    return FileResponse(str(p if p.exists() else BASE_DIR / "app.js"), media_type="application/javascript")
 
 
 @app.get("/manifest.webmanifest")
 def serve_manifest():
-    return FileResponse(str(FRONTEND_DIR / "manifest.webmanifest"), media_type="application/manifest+json")
+    p = FRONTEND_DIR / "manifest.webmanifest"
+    return FileResponse(str(p if p.exists() else BASE_DIR / "manifest.webmanifest"), media_type="application/manifest+json")
 
 
 @app.get("/sw.js")
 def serve_service_worker():
-    return FileResponse(str(FRONTEND_DIR / "sw.js"), media_type="application/javascript")
+    p = FRONTEND_DIR / "sw.js"
+    return FileResponse(str(p if p.exists() else BASE_DIR / "sw.js"), media_type="application/javascript")
 
 
 @app.get("/")
 def serve_home():
-    return FileResponse(str(FRONTEND_DIR / "index.html"))
+    p = FRONTEND_DIR / "index.html"
+    return FileResponse(str(p if p.exists() else BASE_DIR / "index.html"))
