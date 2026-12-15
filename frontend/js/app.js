@@ -1,17 +1,17 @@
-// Production Frontend Controller (v8.5) - Pure Auto-Slide Hero + Standalone PWA + Public Time Table + About + Downloads
+// Production Frontend Controller (v9.0) - Clean Home Page + Dedicated Role Dashboards (Student / Faculty / Admin)
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
     title: "The Science and Soul of Higher Learning",
-    desc: "From DBT Star science laboratories and AI/Python bootcamps to class lecture schedules and private teacher doubt rooms in New Sangvi, Pune.",
-    ctaText: "VIEW CLASS TIME TABLE >",
-    ctaHref: "#lectures-section",
+    desc: "Empowering students in New Sangvi, Pune with DBT Star science labs, SPPU NEP 2020 programs, digital admissions, and 24/7 AI campus assistance.",
+    ctaText: "APPLY FOR 2026-27 ADMISSIONS >",
+    ctaHref: "#calendar-admission-section",
     bg: "url('https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1600&q=80')"
   },
   {
     tag: "24/7 Parent & Student Campus Helpdesk",
     title: "Multilingual Guidance in English, हिंदी & मराठी",
-    desc: "Instant verified answers on SPPU NEP 2020 admissions, MahaDBT scholarships, and faculty study materials.",
+    desc: "Instant verified answers on SPPU NEP 2020 admissions, MahaDBT scholarships, and campus updates.",
     ctaText: "EXPLORE CAMPUS EVENTS >",
     ctaHref: "#events-gallery-section",
     bg: "url('https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=1600&q=80')"
@@ -22,10 +22,11 @@ let heroAutoRotateTimer = null;
 let currentStudent = JSON.parse(localStorage.getItem("bgc_student") || "null");
 let authToken = localStorage.getItem("bgc_staff_token") || "";
 let currentStaff = JSON.parse(localStorage.getItem("bgc_staff_user") || "null");
-let selectedRole = "faculty";
 let activeLectureId = null;
 let chatHistory = [];
 let deferredPwaPrompt = null;
+let studentLecturesCache = [];
+let studentSelectedStd = "MY_CLASS";
 
 function syncStandaloneAppMode() {
   const isStandalone =
@@ -60,7 +61,7 @@ window.addEventListener("appinstalled", () => {
   syncStandaloneAppMode();
 });
 
-// 15 Minutes Inactivity Limit (resets automatically while user interacts with page)
+// 15 Minutes Inactivity Limit
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 let lastActivityTime = Number(localStorage.getItem("bgc_last_activity") || Date.now());
 
@@ -84,14 +85,65 @@ function decodeTokenExpiry(token) {
   }
 }
 
+function showPublicHome() {
+  document.getElementById("public-home-view").style.display = "block";
+  document.getElementById("role-portal-view").style.display = "none";
+}
+
+function switchToPublicHome(e) {
+  if (e) e.preventDefault();
+  showPublicHome();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function openActiveRoleDashboard() {
+  const homeEl = document.getElementById("public-home-view");
+  const roleEl = document.getElementById("role-portal-view");
+  const stuPanel = document.getElementById("student-dashboard-panel");
+  const facPanel = document.getElementById("faculty-dashboard-panel");
+  const admPanel = document.getElementById("admin-dashboard-panel");
+
+  if (!currentStudent && !(authToken && currentStaff)) {
+    showPublicHome();
+    return;
+  }
+
+  homeEl.style.display = "none";
+  roleEl.style.display = "block";
+  stuPanel.style.display = "none";
+  facPanel.style.display = "none";
+  admPanel.style.display = "none";
+
+  if (currentStudent) {
+    document.getElementById("portal-role-kicker").textContent = `STUDENT PORTAL • ${currentStudent.department.toUpperCase()}`;
+    document.getElementById("portal-role-heading").textContent = `${currentStudent.name} (${currentStudent.roll_id})`;
+    stuPanel.style.display = "block";
+    await loadStudentDashboard();
+  } else if (currentStaff.role === "faculty") {
+    document.getElementById("portal-role-kicker").textContent = `FACULTY WORKSPACE • ${currentStaff.department.toUpperCase()}`;
+    document.getElementById("portal-role-heading").textContent = `${currentStaff.full_name} — Faculty Dashboard`;
+    facPanel.style.display = "block";
+    await refreshFacultyWorkspace();
+  } else {
+    document.getElementById("portal-role-kicker").textContent = "CENTRAL OFFICE ADMINISTRATION";
+    document.getElementById("portal-role-heading").textContent = `${currentStaff.full_name} — Admin Dashboard`;
+    admPanel.style.display = "block";
+    await refreshAdminWorkspace();
+  }
+
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 function renderActiveUserBanner() {
   const pill = document.getElementById("active-user-pill");
   const label = document.getElementById("active-user-label");
+  const loginBtn = document.getElementById("main-login-btn");
   if (!pill || !label) return;
 
   const isLoggedIn = Boolean((authToken && currentStaff) || currentStudent);
   if (!isLoggedIn) {
     pill.style.display = "none";
+    if (loginBtn) loginBtn.style.display = "inline-flex";
     return;
   }
 
@@ -108,9 +160,11 @@ function renderActiveUserBanner() {
       return;
     }
     pill.style.display = "inline-flex";
-    label.textContent = `👤 ${currentStaff.full_name} (${currentStaff.role.toUpperCase()} • ${currentStaff.department})`;
+    if (loginBtn) loginBtn.style.display = "none";
+    label.textContent = `👤 ${currentStaff.full_name} (${currentStaff.role.toUpperCase()})`;
   } else if (currentStudent) {
     pill.style.display = "inline-flex";
+    if (loginBtn) loginBtn.style.display = "none";
     label.textContent = `🎓 ${currentStudent.name} (${currentStudent.roll_id})`;
   }
 }
@@ -124,9 +178,7 @@ function logoutActiveSession(reasonMsg = "") {
   localStorage.removeItem("bgc_student");
   localStorage.removeItem("bgc_last_activity");
   renderActiveUserBanner();
-  closeModal("workspace-modal");
-  loadLectures();
-  loadMaterials();
+  showPublicHome();
   if (reasonMsg) alert(reasonMsg);
 }
 
@@ -181,18 +233,13 @@ function startHeroAutoRotate(intervalMs = 4500) {
 }
 
 function openUnifiedLoginModal() {
-  if (authToken && currentStaff) {
-    openWorkspaceModal();
+  if ((authToken && currentStaff) || currentStudent) {
+    openActiveRoleDashboard();
     return;
   }
   document.getElementById("auth-login-view").style.display = "block";
   document.getElementById("auth-otp-view").style.display = "none";
   document.getElementById("auth-modal").classList.add("open");
-}
-
-function openAuthModal(role = "faculty") {
-  selectedRole = role;
-  openUnifiedLoginModal();
 }
 
 function fillUnifiedDemo(type) {
@@ -232,81 +279,116 @@ async function submitUnifiedLogin(e) {
   if (data.account_type === "student") {
     currentStudent = data.student;
     localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
-    renderActiveUserBanner();
-    await loadLectures();
-    await loadMaterials();
-    document.getElementById("lectures-section").scrollIntoView({ behavior: "smooth" });
   } else {
     authToken = data.access_token;
     currentStaff = data.user;
     localStorage.setItem("bgc_staff_token", authToken);
     localStorage.setItem("bgc_staff_user", JSON.stringify(currentStaff));
-    renderActiveUserBanner();
-    await loadLectures();
-    await loadMaterials();
-    await openWorkspaceModal();
   }
+
+  renderActiveUserBanner();
+  await openActiveRoleDashboard();
 }
 
-function logoutStudent() {
-  logoutActiveSession();
+// ==================== STUDENT DEDICATED DASHBOARD LOGIC ====================
+async function loadStudentDashboard() {
+  if (!currentStudent) return;
+
+  const yearCode = (currentStudent.roll_id || "").split("-")[2] || currentStudent.class_year || "";
+  document.getElementById("student-profile-card").innerHTML = `
+    <div>
+      <strong>🎓 ${currentStudent.name}</strong> • Roll ID: <code>${currentStudent.roll_id}</code><br>
+      <span style="font-size:12.5px;"><strong>Department:</strong> ${currentStudent.department} • <strong>Program / Std:</strong> ${currentStudent.program} ${yearCode ? `(${yearCode})` : ""}</span>
+    </div>
+    <span style="font-size:11.5px;font-weight:700;background:#ECFDF5;color:#065F46;padding:5px 10px;border-radius:999px;border:1px solid #A7F3D0;">✓ Active Student Session</span>
+  `;
+
+  const lecRes = await fetch(`/api/lectures?department=${encodeURIComponent(currentStudent.department)}`);
+  studentLecturesCache = await lecRes.json();
+  studentSelectedStd = "MY_CLASS";
+  renderStudentLecturesAndCalls();
+
+  const matRes = await fetch(`/api/materials?department=${encodeURIComponent(currentStudent.department)}`);
+  const materials = await matRes.json();
+  document.getElementById("student-materials-list").innerHTML = materials.map(m => `
+    <div class="list-item">
+      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${m.department} • ${m.course_year}</div>
+      <h4>${m.title}</h4>
+      <p style="font-size:13px;color:#475569;margin:4px 0 8px;">${m.notes_summary || ""}</p>
+      ${m.resource_link ? `<a href="${m.resource_link}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">📥 Open Study Notes</a>` : ""}
+    </div>
+  `).join("") || `<p style="font-size:13px;color:#64748B;">Abhi aapke department ke notes upload nahi hue hain.</p>`;
+
+  const notRes = await fetch("/api/notices");
+  const notices = await notRes.json();
+  document.getElementById("student-notices-list").innerHTML = notices.slice(0, 5).map(n => `
+    <div class="list-item">
+      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${n.category} • ${n.created_at}</div>
+      <h4>${n.title}</h4>
+      <p style="font-size:13px;color:#475569;margin:0;">${n.description}</p>
+    </div>
+  `).join("");
 }
 
-async function loadLectures() {
-  const deptParam = currentStudent ? `?department=${encodeURIComponent(currentStudent.department)}` : "";
-  const res = await fetch(`/api/lectures${deptParam}`);
-  const lectures = await res.json();
-  const banner = document.getElementById("student-banner");
-  const isLoggedIn = Boolean(currentStudent || currentStaff);
+function setStudentStdFilter(val) {
+  studentSelectedStd = val;
+  renderStudentLecturesAndCalls();
+}
 
-  if (currentStudent) {
-    banner.className = "alert-banner alert-success";
-    banner.innerHTML = `<span>✓ Logged in as <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • <strong>${currentStudent.department}</strong> Live Meet links &amp; Private Doubt Rooms unlocked.</span>`;
-  } else if (currentStaff) {
-    banner.className = "alert-banner alert-success";
-    banner.innerHTML = `<span>✓ Logged in as <strong>${currentStaff.full_name}</strong> (${currentStaff.role.toUpperCase()} • ${currentStaff.department}) • Full lecture &amp; doubt room access active.</span> <button class="btn btn-purple btn-sm" onclick="openWorkspaceModal()">Open Workspace</button>`;
-  } else {
-    banner.className = "alert-banner alert-info";
-    banner.innerHTML = `<span>📅 <strong>Public Class Lecture Time Table:</strong> Neeche sabhi classes ke lecture schedule diye gaye hain. Live Google Meet aur Doubt Room ke liye Student ya Staff account se login karein.</span> <button class="btn btn-purple btn-sm" onclick="openUnifiedLoginModal()">Student / Staff Login</button>`;
-  }
+function renderStudentLecturesAndCalls() {
+  if (!currentStudent) return;
+  const yearCode = ((currentStudent.roll_id || "").split("-")[2] || currentStudent.class_year || "").toUpperCase();
 
-  if (!isLoggedIn) {
-    document.getElementById("lectures-grid").style.display = "block";
-    document.getElementById("lectures-grid").innerHTML = `
-      <div class="panel-box" style="padding:0;overflow-x:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:13.5px;text-align:left;">
-          <thead>
-            <tr style="background:#F4F0FA;color:#4B2882;border-bottom:1px solid #E2E8F0;">
-              <th style="padding:12px 14px;">Class / Std</th>
-              <th style="padding:12px 14px;">Department</th>
-              <th style="padding:12px 14px;">Lecture / Subject</th>
-              <th style="padding:12px 14px;">Faculty</th>
-              <th style="padding:12px 14px;">Time Slot</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${lectures.map(l => `
-              <tr style="border-bottom:1px solid #E2E8F0;">
-                <td style="padding:12px 14px;font-weight:700;color:#0F172A;">${l.course_class}</td>
-                <td style="padding:12px 14px;"><span style="font-size:11px;font-weight:700;color:#4B2882;background:#F4F0FA;padding:3px 8px;border-radius:6px;">${l.department}</span></td>
-                <td style="padding:12px 14px;font-weight:600;">${l.subject}</td>
-                <td style="padding:12px 14px;color:#475569;">${l.teacher_name}</td>
-                <td style="padding:12px 14px;font-weight:600;color:#334155;">🕒 ${l.time_slot}</td>
-              </tr>
-            `).join("") || `<tr><td colspan="5" style="padding:16px;color:#64748B;">Abhi koi lecture schedule available nahi hai.</td></tr>`}
-          </tbody>
-        </table>
-      </div>`;
-    return;
-  }
+  const myClassLectures = yearCode
+    ? studentLecturesCache.filter(l => (l.course_class || "").toUpperCase().includes(yearCode))
+    : studentLecturesCache;
+  const effectiveMyList = myClassLectures.length ? myClassLectures : studentLecturesCache;
 
-  document.getElementById("lectures-grid").style.display = "grid";
-  document.getElementById("lectures-grid").innerHTML = lectures.map(l => `
+  const filterBar = document.getElementById("student-std-filter-bar");
+  filterBar.innerHTML = `
+    <button type="button" class="btn btn-sm ${studentSelectedStd === "MY_CLASS" ? "btn-purple" : "btn-outline"}" onclick="setStudentStdFilter('MY_CLASS')">
+      My Std (${yearCode || currentStudent.department}) (${effectiveMyList.length})
+    </button>
+    <button type="button" class="btn btn-sm ${studentSelectedStd === "ALL_DEPT" ? "btn-purple" : "btn-outline"}" onclick="setStudentStdFilter('ALL_DEPT')">
+      All ${currentStudent.department} (${studentLecturesCache.length})
+    </button>
+  `;
+
+  const activeList = studentSelectedStd === "ALL_DEPT" ? studentLecturesCache : effectiveMyList;
+
+  document.getElementById("student-timetable-box").innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:13.5px;text-align:left;">
+      <thead>
+        <tr style="background:#F4F0FA;color:#4B2882;border-bottom:1px solid #E2E8F0;">
+          <th style="padding:12px 14px;">Class / Std</th>
+          <th style="padding:12px 14px;">Subject</th>
+          <th style="padding:12px 14px;">Faculty</th>
+          <th style="padding:12px 14px;">Time Slot</th>
+          <th style="padding:12px 14px;">Live Call Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${activeList.map(l => `
+          <tr style="border-bottom:1px solid #E2E8F0;">
+            <td style="padding:12px 14px;font-weight:700;">${l.course_class}</td>
+            <td style="padding:12px 14px;font-weight:600;">${l.subject}</td>
+            <td style="padding:12px 14px;color:#475569;">${l.teacher_name}</td>
+            <td style="padding:12px 14px;font-weight:600;">🕒 ${l.time_slot}</td>
+            <td style="padding:12px 14px;">
+              <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Join Call</a>
+            </td>
+          </tr>
+        `).join("") || `<tr><td colspan="5" style="padding:16px;color:#64748B;">Aapki class ke liye abhi koi lecture scheduled nahi hai.</td></tr>`}
+      </tbody>
+    </table>
+  `;
+
+  document.getElementById("student-call-cards").innerHTML = activeList.map(l => `
     <div class="card">
       <div>
-        <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${l.department}</span>
+        <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${l.course_class}</span>
         <h3 style="font-size:17px;margin:10px 0 6px;">${l.subject}</h3>
-        <p style="font-size:13px;color:#475569;"><strong>Class / Std:</strong> ${l.course_class}<br><strong>Faculty:</strong> ${l.teacher_name}<br><strong>Time:</strong> ${l.time_slot}</p>
+        <p style="font-size:13px;color:#475569;"><strong>Faculty:</strong> ${l.teacher_name}<br><strong>Department:</strong> ${l.department}<br><strong>Schedule:</strong> ${l.time_slot}</p>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;">
         <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Google Meet</a>
@@ -359,10 +441,11 @@ async function postStudentDoubt(e) {
     document.getElementById("dbt-topic").value = "";
     document.getElementById("dbt-question").value = "";
     await refreshDoubts();
-    await loadLectures();
+    await loadStudentDashboard();
   }
 }
 
+// ==================== PUBLIC HOME LOADERS & DOWNLOADS ====================
 async function downloadEventPhoto(url, filename) {
   try {
     const res = await fetch(url);
@@ -475,18 +558,6 @@ async function loadNotices() {
         </div>
       </div>`;
   }).join("");
-}
-
-async function loadMaterials() {
-  const deptQ = currentStudent ? `?department=${encodeURIComponent(currentStudent.department)}` : "";
-  const res = await fetch(`/api/materials${deptQ}`);
-  const items = await res.json();
-  document.getElementById("materials-list").innerHTML = items.map(m => `
-    <div class="list-item">
-      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${m.department} • ${m.course_year}</div>
-      <h4>${m.title}</h4>
-      <p style="font-size:13px;color:#475569;">${m.notes_summary || ""}</p>
-    </div>`).join("");
 }
 
 function renderAdmissionProgressHtml(record) {
@@ -649,19 +720,7 @@ async function verifyRealOtpReset(e) {
   document.getElementById("auth-login-view").style.display = "block";
 }
 
-async function openWorkspaceModal() {
-  document.getElementById("ws-title").textContent = `${currentStaff.full_name} (${currentStaff.role.toUpperCase()})`;
-  document.getElementById("faculty-workspace").style.display = currentStaff.role === "faculty" ? "block" : "none";
-  document.getElementById("admin-workspace").style.display = currentStaff.role === "admin" ? "block" : "none";
-  document.getElementById("workspace-modal").classList.add("open");
-
-  if (currentStaff.role === "faculty") {
-    await refreshFacultyWorkspace();
-  } else {
-    await refreshAdminWorkspace();
-  }
-}
-
+// ==================== FACULTY & ADMIN DEDICATED WORKSPACES ====================
 async function refreshFacultyWorkspace() {
   const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
   if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
@@ -711,8 +770,7 @@ async function facultyCreateLecture(e) {
   if (res.ok) {
     e.target.reset();
     await refreshFacultyWorkspace();
-    await loadLectures();
-    alert("Lecture published!");
+    alert("Lecture & Google Meet Call Room published!");
   }
 }
 
@@ -722,7 +780,6 @@ async function facultyDeleteLecture(id) {
     headers: { Authorization: `Bearer ${authToken}` }
   });
   await refreshFacultyWorkspace();
-  await loadLectures();
 }
 
 async function facultyUploadMaterial(e) {
@@ -741,7 +798,6 @@ async function facultyUploadMaterial(e) {
   });
   if (res.ok) {
     e.target.reset();
-    await loadMaterials();
     alert("Study Notes published!");
   }
 }
@@ -755,7 +811,6 @@ async function replyDoubt(id) {
     body: JSON.stringify({ teacher_reply })
   });
   await refreshFacultyWorkspace();
-  await loadLectures();
 }
 
 async function refreshAdminWorkspace() {
@@ -948,15 +1003,11 @@ async function adminUploadEventFile(e) {
   }
 }
 
-function logoutStaff() {
-  logoutActiveSession();
-}
-
 function closeModal(id) {
   document.getElementById(id).classList.remove("open");
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
   syncStandaloneAppMode();
   startIstClock();
   applyHeroSlide(0);
@@ -968,10 +1019,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
     });
     heroEl.addEventListener("mouseleave", () => startHeroAutoRotate(4500));
-    heroEl.addEventListener("touchstart", () => {
-      if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
-    }, { passive: true });
-    heroEl.addEventListener("touchend", () => startHeroAutoRotate(4500), { passive: true });
   }
 
   document.querySelectorAll('.sub-nav .nav-links a[href^="#"]').forEach((link) => {
@@ -981,10 +1028,12 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   renderActiveUserBanner();
-  loadLectures();
-  loadEventsGallery();
-  loadCalendar();
-  loadNotices();
-  loadMaterials();
+  await Promise.all([loadEventsGallery(), loadCalendar(), loadNotices()]);
+
+  // Agar user pehle se logged in hai toh sidha uska role dashboard kholein
+  if (currentStudent || (authToken && currentStaff)) {
+    await openActiveRoleDashboard();
+  }
+
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 });
