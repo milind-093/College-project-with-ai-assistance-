@@ -8,8 +8,72 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icons/icon-192.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
+  <style>
+    :root { --bgc-purple:#4B2882; --bgc-purple-dark:#34195E; --bgc-gold:#F59E0B; --bgc-ink:#0F172A; --bgc-muted:#475569; --bgc-surface:#FFFFFF; --bgc-bg:#F8FAFC; --bgc-border:#E2E8F0; }
+    body { background:var(--bgc-bg); color:var(--bgc-ink); font-family:'Inter',sans-serif; }
+    .container { max-width:1180px; margin:0 auto; padding:0 18px; }
+    .section { padding:46px 0; }
+    .section-alt { background:#F1F5F9; }
+    .section-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:22px; flex-wrap:wrap; }
+    .section-kicker { font-size:11px; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:var(--bgc-purple); margin-bottom:4px; }
+    .section-title { font-size:clamp(20px,2.6vw,28px); font-weight:800; color:var(--bgc-ink); margin:0; }
+    .grid-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:18px; }
+    .card, .event-card, .panel-box, .ws-card { background:var(--bgc-surface); border:1px solid var(--bgc-border); border-radius:16px; box-shadow:0 4px 18px rgba(15,23,42,0.04); transition:transform .18s ease, box-shadow .18s ease; }
+    .card:hover, .event-card:hover { transform:translateY(-2px); box-shadow:0 10px 26px rgba(75,40,130,0.08); }
+    .card { padding:20px; display:flex; flex-direction:column; justify-content:space-between; }
+    .event-card { overflow:hidden; }
+    .event-card img { width:100%; height:190px; object-fit:cover; display:block; }
+    .two-col { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:22px; }
+    .panel-box { padding:22px; }
+    .panel-box h3 { margin:4px 0 14px; font-size:18px; }
+    .list-item { padding:12px 14px; border:1px solid var(--bgc-border); border-radius:12px; background:#FAFBFF; margin-bottom:10px; }
+    .list-item h4 { margin:4px 0; font-size:14.5px; }
+    .form-grid { display:grid; gap:10px; }
+    .form-row-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    @media (max-width:600px) { .form-row-2 { grid-template-columns:1fr; } }
+    input, select, textarea { width:100%; padding:10px 12px; border:1px solid #CBD5E1; border-radius:10px; font-family:inherit; font-size:13.5px; background:#fff; box-sizing:border-box; }
+    input:focus, select:focus, textarea:focus { outline:none; border-color:var(--bgc-purple); box-shadow:0 0 0 3px rgba(75,40,130,0.12); }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:10px 16px; border-radius:10px; font-weight:700; font-size:13px; border:1px solid transparent; cursor:pointer; text-decoration:none; }
+    .btn-sm { padding:7px 12px; font-size:12px; border-radius:8px; }
+    .btn-purple { background:var(--bgc-purple); color:#fff; }
+    .btn-purple:hover { background:var(--bgc-purple-dark); }
+    .btn-gold { background:var(--bgc-gold); color:#1E1B4B; }
+    .btn-outline { background:#fff; color:var(--bgc-purple); border-color:#CBD5E1; }
+    .alert-banner { padding:12px 14px; border-radius:12px; font-size:13px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+    .alert-warn { background:#FFFBEB; border:1px solid #FDE68A; color:#78350F; }
+    .alert-success { background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46; }
+    .alert-info { background:#F4F0FA; border:1px solid #DDD6FE; color:#3B0764; }
+    .alert-err { background:#FEF2F2; border:1px solid #FECACA; color:#991B1B; }
+    .progress-steps { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+    .step-pill { padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:700; text-align:center; border:1px solid #E2E8F0; background:#F8FAFC; color:#64748B; }
+    .step-pill.done { background:#ECFDF5; border-color:#10B981; color:#065F46; }
+    .step-pill.active { background:#F4F0FA; border-color:var(--bgc-purple); color:var(--bgc-purple); }
+    .ws-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; }
+    .ws-card { padding:16px; background:#FAFBFF; }
+    .ws-card h4 { margin:0 0 10px; font-size:14.5px; }
+    .modal-backdrop { position:fixed; inset:0; background:rgba(15,23,42,0.55); display:none; align-items:center; justify-content:center; padding:16px; z-index:999; }
+    .modal-backdrop.open { display:flex; }
+    .modal-card { background:#fff; border-radius:18px; width:100%; max-width:480px; max-height:90vh; overflow-y:auto; box-shadow:0 24px 60px rgba(0,0,0,0.25); }
+    .modal-card.wide { max-width:1060px; }
+    .modal-header { padding:16px 20px; border-bottom:1px solid var(--bgc-border); display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:#fff; z-index:2; }
+    .modal-header h3 { margin:0; font-size:17px; }
+    .modal-body { padding:20px; }
+    .close-x { background:#F1F5F9; border:none; width:32px; height:32px; border-radius:8px; font-weight:800; cursor:pointer; }
+    .sticky-ai-launcher { position:fixed; right:18px; bottom:18px; z-index:900; background:var(--bgc-purple); color:#FDE68A; border:none; border-radius:999px; padding:12px 18px; font-weight:800; font-size:13px; display:inline-flex; align-items:center; gap:8px; box-shadow:0 12px 28px rgba(75,40,130,0.35); cursor:pointer; }
+    .ai-chat-popup { position:fixed; right:18px; bottom:74px; width:min(380px,calc(100vw - 36px)); background:#fff; border:1px solid var(--bgc-border); border-radius:18px; box-shadow:0 20px 50px rgba(15,23,42,0.22); display:none; flex-direction:column; overflow:hidden; z-index:950; }
+    .ai-chat-popup.open { display:flex; }
+    .ai-popup-header { background:var(--bgc-purple); color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+    .ai-messages { padding:14px; max-height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; background:#F8FAFC; }
+    .msg-bubble { padding:10px 12px; border-radius:12px; font-size:13px; line-height:1.45; max-width:88%; }
+    .msg-bot { background:#fff; border:1px solid var(--bgc-border); align-self:flex-start; }
+    .msg-user { background:var(--bgc-purple); color:#fff; align-self:flex-end; }
+    .ai-chips-bar { padding:8px 12px; display:flex; gap:6px; flex-wrap:wrap; border-top:1px solid var(--bgc-border); background:#fff; }
+    .quick-chip { background:#F4F0FA; color:var(--bgc-purple); border:none; border-radius:999px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer; }
+    .ai-input-row { display:flex; gap:8px; padding:10px 12px; border-top:1px solid var(--bgc-border); background:#fff; }
+    footer { background:#1E1B4B; color:#E2E8F0; text-align:center; padding:22px 16px; font-size:13px; margin-top:24px; }
+  </style>
 </head>
 <body>
   <div class="top-strip">
@@ -30,11 +94,12 @@
         </div>
       </a>
       <div class="utility-bar">
+        <button id="pwa-install-btn" type="button" class="btn btn-gold btn-sm" onclick="triggerPwaInstall()" style="display:none;margin-right:6px;">⬇ Install App</button>
         <div id="active-user-pill" style="display:none;align-items:center;gap:8px;background:rgba(255,255,255,0.16);border:1px solid rgba(253,230,138,0.45);padding:6px 12px;border-radius:999px;margin-right:6px;">
           <span id="active-user-label" style="font-size:11.5px;font-weight:700;color:#FDE68A;"></span>
           <button type="button" onclick="logoutActiveSession()" style="background:#EF4444;color:#FFFFFF;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;">Logout</button>
         </div>
-        <button class="util-btn" onclick="openUnifiedLoginModal()"><span>Login (All Roles)</span></button>
+        <button class="util-btn" onclick="openUnifiedLoginModal()"><span>Login</span></button>
         <button class="util-btn" onclick="toggleAiChat(true)"><span>Ask BG-AI</span></button>
       </div>
     </div>
@@ -45,7 +110,7 @@
       <div class="nav-links">
         <a href="#lectures-section">Live Lectures &amp; Doubt Rooms</a>
         <a href="#events-gallery-section">Campus Events Gallery</a>
-        <a href="#calendar-admission-section">Calendar &amp; Admission</a>
+        <a href="#calendar-admission-section">Calendar &amp; Admission Progress</a>
         <a href="#notices-notes-section">Notices &amp; Notes</a>
       </div>
       <div class="rag-pill"><span class="pulse-dot"></span><span>24/7 Campus Helpdesk</span></div>
@@ -84,10 +149,9 @@
     <div class="container">
       <div class="section-head">
         <div>
-          <div class="section-kicker">Department-Restricted Access</div>
+          <div class="section-kicker">Role-Aware Department Access</div>
           <h2 class="section-title">Department Lectures &amp; Student Doubt Chat Rooms</h2>
         </div>
-        <button class="btn btn-gold" onclick="openUnifiedLoginModal()">🎓 Login / Verify Roll ID</button>
       </div>
       <div id="student-banner" class="alert-banner alert-warn"></div>
       <div id="lectures-grid" class="grid-cards"></div>
@@ -101,7 +165,6 @@
           <div class="section-kicker">Sangvi Campus Highlights</div>
           <h2 class="section-title">College Events &amp; Photo Gallery</h2>
         </div>
-        <button class="btn btn-purple" onclick="openUnifiedLoginModal()">+ Admin Upload Event Photo</button>
       </div>
       <div id="events-gallery-grid" class="grid-cards"></div>
     </div>
@@ -116,14 +179,14 @@
           <div id="calendar-list"></div>
         </div>
         <div class="panel-box">
-          <div class="section-kicker">2026-27 Admissions</div>
-          <h3>Online Admission &amp; Roll Number Tracker</h3>
+          <div class="section-kicker">2026-27 Admissions &amp; Progress</div>
+          <h3>Admission Application &amp; Live Status Tracker</h3>
           <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:12px;margin:12px 0;">
             <div style="display:flex;gap:8px;">
-              <input id="track-query-input" placeholder="Ref ID (BGC-2026-0001) or Mobile" />
-              <button type="button" class="btn btn-outline btn-sm" onclick="trackAdmission()">Track</button>
+              <input id="track-query-input" placeholder="Enter Ref ID (BGC-2026-0001) or Mobile" />
+              <button type="button" class="btn btn-outline btn-sm" onclick="trackAdmission()">Check Status</button>
             </div>
-            <div id="track-result-box" style="display:none;margin-top:8px;"></div>
+            <div id="track-result-box" style="display:none;margin-top:10px;"></div>
           </div>
           <form class="form-grid" onsubmit="submitAdmission(event)">
             <div class="form-row-2">
@@ -149,7 +212,7 @@
             </div>
             <button type="submit" class="btn btn-purple">Submit Admission Application</button>
           </form>
-          <div id="adm-confirmation" class="alert-banner alert-success" style="display:none;margin-top:12px;"></div>
+          <div id="adm-confirmation" style="display:none;margin-top:12px;"></div>
         </div>
       </div>
     </div>
@@ -219,7 +282,7 @@
       <div class="modal-body">
         <div id="auth-login-view">
           <div class="alert-banner alert-info" style="font-size:12px;">
-            <strong>Single Login For All Roles:</strong><br>
+            <strong>Auto-Role Access Login:</strong><br>
             • <strong>Student:</strong> Roll ID (<code>BGC-BCS-SY-2026-01</code>) + Mobile (<code>9850112233</code>)<br>
             • <strong>Faculty:</strong> <code>faculty.cs@bgc.edu.in</code> + <code>Faculty@BGC2026</code><br>
             • <strong>Admin:</strong> <code>admin@bgc.edu.in</code> + <code>Admin@BGC2026</code>
@@ -268,7 +331,6 @@
       </div>
       <div class="modal-body">
 
-        <!-- ================= FACULTY (TEACHER) WORKSPACE ================= -->
         <div id="faculty-workspace" style="display:none;">
           <div class="ws-grid">
             <div class="ws-card">
@@ -311,7 +373,6 @@
           </div>
         </div>
 
-        <!-- ================= OFFICE ADMIN WORKSPACE ================= -->
         <div id="admin-workspace" style="display:none;">
           <div class="ws-grid">
 
