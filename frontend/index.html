@@ -34,9 +34,7 @@
           <span id="active-user-label" style="font-size:11.5px;font-weight:700;color:#FDE68A;"></span>
           <button type="button" onclick="logoutActiveSession()" style="background:#EF4444;color:#FFFFFF;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;">Logout</button>
         </div>
-        <button class="util-btn" onclick="openStudentModal()"><span>Student Portal</span></button>
-        <button class="util-btn" onclick="openAuthModal('faculty')"><span>Faculty Login</span></button>
-        <button class="util-btn" onclick="openAuthModal('admin')"><span>Admin Login</span></button>
+        <button class="util-btn" onclick="openUnifiedLoginModal()"><span>Login (All Roles)</span></button>
         <button class="util-btn" onclick="toggleAiChat(true)"><span>Ask BG-AI</span></button>
       </div>
     </div>
@@ -89,7 +87,7 @@
           <div class="section-kicker">Department-Restricted Access</div>
           <h2 class="section-title">Department Lectures &amp; Student Doubt Chat Rooms</h2>
         </div>
-        <button class="btn btn-gold" onclick="openStudentModal()">🎓 Verify Student Roll ID</button>
+        <button class="btn btn-gold" onclick="openUnifiedLoginModal()">🎓 Login / Verify Roll ID</button>
       </div>
       <div id="student-banner" class="alert-banner alert-warn"></div>
       <div id="lectures-grid" class="grid-cards"></div>
@@ -103,7 +101,7 @@
           <div class="section-kicker">Sangvi Campus Highlights</div>
           <h2 class="section-title">College Events &amp; Photo Gallery</h2>
         </div>
-        <button class="btn btn-purple" onclick="openAuthModal('admin')">+ Admin Upload Event Photo</button>
+        <button class="btn btn-purple" onclick="openUnifiedLoginModal()">+ Admin Upload Event Photo</button>
       </div>
       <div id="events-gallery-grid" class="grid-cards"></div>
     </div>
@@ -195,25 +193,6 @@
     </form>
   </div>
 
-  <!-- Student Verification Modal -->
-  <div id="student-auth-modal" class="modal-backdrop">
-    <div class="modal-card">
-      <div class="modal-header"><h3>Verify Admitted Student Enrollment</h3><button class="close-x" onclick="closeModal('student-auth-modal')">✕</button></div>
-      <div class="modal-body">
-        <div class="alert-banner alert-info">
-          Demo Admitted Students:
-          <button type="button" class="btn btn-outline btn-sm" onclick="fillStudentDemo('BGC-BCS-SY-2026-01','9850112233')">B.Sc. CS Demo</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="fillStudentDemo('BGC-BCOM-TY-2026-02','9764558899')">B.Com Demo</button>
-        </div>
-        <form class="form-grid" onsubmit="verifyStudent(event)">
-          <input id="stu-roll-input" required placeholder="Class Roll ID (e.g., BGC-BCS-SY-2026-01)" />
-          <input id="stu-phone-input" required placeholder="Registered Mobile (e.g., 9850112233)" />
-          <button type="submit" class="btn btn-purple">Unlock My Department Classes</button>
-        </form>
-      </div>
-    </div>
-  </div>
-
   <!-- Doubt Room Modal -->
   <div id="doubt-modal" class="modal-backdrop">
     <div class="modal-card">
@@ -233,26 +212,30 @@
     </div>
   </div>
 
-  <!-- Staff Auth & Real-Time OTP Modal -->
+  <!-- Single Unified Login & Real-Time OTP Modal (Admin + Faculty + Student) -->
   <div id="auth-modal" class="modal-backdrop">
     <div class="modal-card">
-      <div class="modal-header"><h3>Staff Login &amp; Real-Time OTP Reset</h3><button class="close-x" onclick="closeModal('auth-modal')">✕</button></div>
+      <div class="modal-header"><h3>Unified Portal Login</h3><button class="close-x" onclick="closeModal('auth-modal')">✕</button></div>
       <div class="modal-body">
         <div id="auth-login-view">
-          <div class="role-tabs">
-            <button id="role-tab-faculty" class="role-tab-btn active" onclick="selectLoginRole('faculty')">Faculty Login</button>
-            <button id="role-tab-admin" class="role-tab-btn" onclick="selectLoginRole('admin')">Admin Login</button>
+          <div class="alert-banner alert-info" style="font-size:12px;">
+            <strong>Single Login For All Roles:</strong><br>
+            • <strong>Student:</strong> Roll ID (<code>BGC-BCS-SY-2026-01</code>) + Mobile (<code>9850112233</code>)<br>
+            • <strong>Faculty:</strong> <code>faculty.cs@bgc.edu.in</code> + <code>Faculty@BGC2026</code><br>
+            • <strong>Admin:</strong> <code>admin@bgc.edu.in</code> + <code>Admin@BGC2026</code>
           </div>
-          <form class="form-grid" onsubmit="submitStaffLogin(event)">
-            <input id="login-email" type="email" required placeholder="Institutional Email" />
-            <input id="login-pass" type="password" required placeholder="Password" />
-            <div style="display:flex;gap:8px;">
-              <button type="button" class="btn btn-outline" onclick="autoFillDemo()">Auto-Fill Demo</button>
-              <button type="submit" class="btn btn-purple" style="flex:1;">Sign In</button>
-            </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillUnifiedDemo('student')">Demo Student</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillUnifiedDemo('faculty')">Demo Faculty</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="fillUnifiedDemo('admin')">Demo Admin</button>
+          </div>
+          <form class="form-grid" onsubmit="submitUnifiedLogin(event)">
+            <input id="unified-id" required placeholder="Email (Staff/Admin) OR Roll ID (Student) *" />
+            <input id="unified-secret" type="password" required placeholder="Password (Staff/Admin) OR Mobile (Student) *" />
+            <button type="submit" class="btn btn-purple">Login to Portal</button>
           </form>
           <div style="margin-top:12px;text-align:right;">
-            <button type="button" onclick="showOtpView()" style="background:none;border:none;color:#4B2882;font-weight:700;cursor:pointer;">Forgot Password? Real-Time OTP Reset →</button>
+            <button type="button" onclick="showOtpView()" style="background:none;border:none;color:#4B2882;font-weight:700;cursor:pointer;">Staff Forgot Password? Real-Time OTP Reset →</button>
           </div>
         </div>
 
@@ -288,13 +271,11 @@
         <!-- ================= FACULTY (TEACHER) WORKSPACE ================= -->
         <div id="faculty-workspace" style="display:none;">
           <div class="ws-grid">
-            <!-- 1. My Class / Department Students List -->
             <div class="ws-card">
               <h4>🎓 My Department Students (<span id="fac-stu-count">0</span>)</h4>
               <div id="ws-faculty-students" style="max-height:260px;overflow-y:auto;"></div>
             </div>
 
-            <!-- 2. Schedule Live Lecture -->
             <div class="ws-card">
               <h4>📹 Schedule Google Meet Lecture</h4>
               <form class="form-grid" onsubmit="facultyCreateLecture(event)">
@@ -311,7 +292,6 @@
               <div id="ws-my-lectures" style="margin-top:12px;"></div>
             </div>
 
-            <!-- 3. Upload Study Notes -->
             <div class="ws-card">
               <h4>📚 Upload Study Notes &amp; Manuals</h4>
               <form class="form-grid" onsubmit="facultyUploadMaterial(event)">
@@ -324,7 +304,6 @@
               </form>
             </div>
 
-            <!-- 4. Private Student Doubts Inbox -->
             <div class="ws-card">
               <h4>💬 Private Student Doubts Inbox</h4>
               <div id="ws-doubts-inbox"></div>
@@ -336,13 +315,11 @@
         <div id="admin-workspace" style="display:none;">
           <div class="ws-grid">
 
-            <!-- 1. Total Admitted Students Count & Complete Directory -->
             <div class="ws-card">
               <h4>📊 Total Admitted Students (<span id="adm-total-stu-count">0</span>)</h4>
               <div id="ws-admin-all-students" style="max-height:280px;overflow-y:auto;"></div>
             </div>
 
-            <!-- 2. Add Teacher / Admin + Set Anyone's Password -->
             <div class="ws-card">
               <h4>👨‍🏫 Staff Accounts &amp; Set Any Password</h4>
               <form class="form-grid" onsubmit="adminCreateStaff(event)">
@@ -370,7 +347,6 @@
               <div id="ws-staff-list" style="margin-top:12px;max-height:240px;overflow-y:auto;"></div>
             </div>
 
-            <!-- 3. Direct Add Student + Approve Admissions -->
             <div class="ws-card">
               <h4>🎓 Add Student &amp; Approve Admissions</h4>
               <form class="form-grid" onsubmit="adminDirectEnrollStudent(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:12px;margin-bottom:10px;">
@@ -396,7 +372,6 @@
               <div id="ws-inquiries-list" style="max-height:220px;overflow-y:auto;"></div>
             </div>
 
-            <!-- 4. Publish / Delete SPPU Circulars & Notices -->
             <div class="ws-card">
               <h4>📢 Publish &amp; Manage Notices</h4>
               <form class="form-grid" onsubmit="adminCreateNotice(event)">
@@ -413,7 +388,6 @@
               <div id="ws-notices-list" style="margin-top:12px;max-height:170px;overflow-y:auto;"></div>
             </div>
 
-            <!-- 5. Add Academic Calendar Event -->
             <div class="ws-card">
               <h4>📅 Add Academic Calendar Date</h4>
               <form class="form-grid" onsubmit="adminCreateCalendar(event)">
@@ -432,7 +406,6 @@
               </form>
             </div>
 
-            <!-- 6. Upload Campus Event Photo -->
             <div class="ws-card">
               <h4>📸 Upload Campus Event Photo</h4>
               <form class="form-grid" onsubmit="adminUploadEventFile(event)">
