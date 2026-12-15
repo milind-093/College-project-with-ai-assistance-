@@ -1,4 +1,4 @@
-// Production Frontend Controller (v8) connected to FastAPI + PostgreSQL/SQLite + Real-Time OTP
+// Production Frontend Controller (v8) - Active User Badge + Activity-Aware Auto Logout
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -24,6 +24,81 @@ let currentStaff = JSON.parse(localStorage.getItem("bgc_staff_user") || "null");
 let selectedRole = "faculty";
 let activeLectureId = null;
 let chatHistory = [];
+
+// 15 Minutes Inactivity Limit (jab tak user active hai timer reset hota rahega)
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+let lastActivityTime = Number(localStorage.getItem("bgc_last_activity") || Date.now());
+
+function recordUserActivity() {
+  if (!authToken && !currentStudent) return;
+  lastActivityTime = Date.now();
+  localStorage.setItem("bgc_last_activity", String(lastActivityTime));
+}
+
+["click", "mousemove", "keydown", "scroll", "touchstart"].forEach((evt) => {
+  window.addEventListener(evt, recordUserActivity, { passive: true });
+});
+
+function decodeTokenExpiry(token) {
+  try {
+    const payloadB64 = token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(payloadB64));
+    return (payload.exp || 0) * 1000;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function renderActiveUserBanner() {
+  const pill = document.getElementById("active-user-pill");
+  const label = document.getElementById("active-user-label");
+  if (!pill || !label) return;
+
+  const isLoggedIn = Boolean((authToken && currentStaff) || currentStudent);
+  if (!isLoggedIn) {
+    pill.style.display = "none";
+    return;
+  }
+
+  // Check 1: Kya user 15 min se bilkul inactive hai?
+  const savedLastActive = Number(localStorage.getItem("bgc_last_activity") || lastActivityTime);
+  if (Date.now() - savedLastActive > IDLE_TIMEOUT_MS) {
+    logoutActiveSession("15 minute tak koi activity na hone ke karan aapko security ke liye logout kar diya gaya hai.");
+    return;
+  }
+
+  // Check 2: Kya backend JWT token expire ho gaya hai?
+  if (authToken && currentStaff) {
+    const expMs = decodeTokenExpiry(authToken);
+    if (expMs && Date.now() > expMs) {
+      logoutActiveSession("Aapka login session expire ho gaya hai. Kripya dobara login karein.");
+      return;
+    }
+    pill.style.display = "inline-flex";
+    label.textContent = `👤 ${currentStaff.full_name} (${currentStaff.role.toUpperCase()} • ${currentStaff.department})`;
+  } else if (currentStudent) {
+    pill.style.display = "inline-flex";
+    label.textContent = `🎓 ${currentStudent.name} (${currentStudent.roll_id})`;
+  }
+}
+
+function logoutActiveSession(reasonMsg = "") {
+  authToken = "";
+  currentStaff = null;
+  currentStudent = null;
+  localStorage.removeItem("bgc_staff_token");
+  localStorage.removeItem("bgc_staff_user");
+  localStorage.removeItem("bgc_student");
+  localStorage.removeItem("bgc_last_activity");
+  renderActiveUserBanner();
+  closeModal("workspace-modal");
+  loadLectures();
+  loadMaterials();
+  if (reasonMsg) alert(reasonMsg);
+}
+
+// Har 15 second mein check karega ki user inactive toh nahi hai
+setInterval(renderActiveUserBanner, 15000);
 
 function startIstClock() {
   const el = document.getElementById("live-ist-clock");
@@ -74,16 +149,15 @@ async function verifyStudent(e) {
   }
   currentStudent = data;
   localStorage.setItem("bgc_student", JSON.stringify(data));
+  recordUserActivity();
+  renderActiveUserBanner();
   closeModal("student-auth-modal");
   await loadLectures();
   await loadMaterials();
 }
 
 function logoutStudent() {
-  currentStudent = null;
-  localStorage.removeItem("bgc_student");
-  loadLectures();
-  loadMaterials();
+  logoutActiveSession();
 }
 
 async function loadLectures() {
@@ -94,7 +168,7 @@ async function loadLectures() {
 
   if (currentStudent) {
     banner.className = "alert-banner alert-success";
-    banner.innerHTML = `<span>✓ Verified Student: <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • Showing <strong>${currentStudent.department}</strong> classes only.</span> <button class="btn btn-outline btn-sm" onclick="logoutStudent()">Switch / Logout</button>`;
+    banner.innerHTML = `<span>✓ Verified Student: <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • Showing <strong>${currentStudent.department}</strong> classes only.</span> <button class="btn btn-outline btn-sm" onclick="logoutStudent()">Logout</button>`;
   } else {
     banner.className = "alert-banner alert-warn";
     banner.innerHTML = `<span>🔒 Only admitted students of a specific course can view its Google Meet links &amp; private Doubt Rooms.</span> <button class="btn btn-purple btn-sm" onclick="openStudentModal()">Verify Student Roll ID</button>`;
@@ -346,6 +420,8 @@ async function submitStaffLogin(e) {
   currentStaff = data.user;
   localStorage.setItem("bgc_staff_token", authToken);
   localStorage.setItem("bgc_staff_user", JSON.stringify(currentStaff));
+  recordUserActivity();
+  renderActiveUserBanner();
   closeModal("auth-modal");
   openWorkspaceModal();
 }
@@ -409,6 +485,7 @@ async function openWorkspaceModal() {
 
   if (currentStaff.role === "faculty") {
     const res = await fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } });
+    if (res.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
     const doubts = await res.json();
     document.getElementById("ws-doubts-inbox").innerHTML = doubts.map(d => `
       <div class="list-item">
@@ -421,6 +498,7 @@ async function openWorkspaceModal() {
       </div>`).join("") || "<p>No student doubts yet.</p>";
   } else {
     const res = await fetch("/api/admin/inquiries", { headers: { Authorization: `Bearer ${authToken}` } });
+    if (res.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
     const rows = await res.json();
     document.getElementById("ws-inquiries-list").innerHTML = rows.map(r => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
@@ -471,11 +549,7 @@ async function adminUploadEventFile(e) {
 }
 
 function logoutStaff() {
-  authToken = "";
-  currentStaff = null;
-  localStorage.removeItem("bgc_staff_token");
-  localStorage.removeItem("bgc_staff_user");
-  closeModal("workspace-modal");
+  logoutActiveSession();
 }
 
 function closeModal(id) {
@@ -484,6 +558,7 @@ function closeModal(id) {
 
 document.addEventListener("DOMContentLoaded", () => {
   startIstClock();
+  renderActiveUserBanner();
   loadLectures();
   loadEventsGallery();
   loadCalendar();
