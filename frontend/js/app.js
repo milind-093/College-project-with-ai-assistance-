@@ -1,4 +1,4 @@
-// Production Frontend Controller (v8) - Unified Login + Full Admin/Faculty Controls + Active User + Idle Auto-Logout
+// Production Frontend Controller (v8.1) - Auto Role Access + Admission Progress Stepper + Active User + Idle Auto-Logout + PWA Install
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -24,6 +24,31 @@ let currentStaff = JSON.parse(localStorage.getItem("bgc_staff_user") || "null");
 let selectedRole = "faculty";
 let activeLectureId = null;
 let chatHistory = [];
+let deferredPwaPrompt = null;
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredPwaPrompt = e;
+  const btn = document.getElementById("pwa-install-btn");
+  if (btn) btn.style.display = "inline-flex";
+});
+
+async function triggerPwaInstall() {
+  if (!deferredPwaPrompt) {
+    alert("App install karne ke liye browser ke menu (⋮ ya Share) se 'Install app' ya 'Add to Home Screen' chunein.");
+    return;
+  }
+  deferredPwaPrompt.prompt();
+  await deferredPwaPrompt.userChoice;
+  deferredPwaPrompt = null;
+  const btn = document.getElementById("pwa-install-btn");
+  if (btn) btn.style.display = "none";
+}
+
+window.addEventListener("appinstalled", () => {
+  const btn = document.getElementById("pwa-install-btn");
+  if (btn) btn.style.display = "none";
+});
 
 // 15 Minutes Inactivity Limit (resets automatically while user interacts with page)
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
@@ -201,10 +226,13 @@ async function loadLectures() {
 
   if (currentStudent) {
     banner.className = "alert-banner alert-success";
-    banner.innerHTML = `<span>✓ Verified Student: <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • Showing <strong>${currentStudent.department}</strong> classes only.</span> <button class="btn btn-outline btn-sm" onclick="logoutStudent()">Logout</button>`;
+    banner.innerHTML = `<span>✓ Automatic Access Unlocked for <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • <strong>${currentStudent.department}</strong> classes &amp; Doubt Rooms active.</span>`;
+  } else if (currentStaff) {
+    banner.className = "alert-banner alert-success";
+    banner.innerHTML = `<span>✓ Automatic ${currentStaff.role.toUpperCase()} Access Active for <strong>${currentStaff.full_name}</strong> (${currentStaff.department}).</span> <button class="btn btn-purple btn-sm" onclick="openWorkspaceModal()">Open Workspace</button>`;
   } else {
     banner.className = "alert-banner alert-warn";
-    banner.innerHTML = `<span>🔒 Only admitted students of a specific course can view its Google Meet links &amp; private Doubt Rooms.</span> <button class="btn btn-purple btn-sm" onclick="openUnifiedLoginModal()">Verify Student Roll ID</button>`;
+    banner.innerHTML = `<span>🔒 Login karne par aapke role/department ke hisaab se Google Meet links aur Doubt Rooms automatic unlock ho jayenge.</span> <button class="btn btn-purple btn-sm" onclick="openUnifiedLoginModal()">Login Now</button>`;
   }
 
   document.getElementById("lectures-grid").innerHTML = lectures.map(l => {
@@ -220,8 +248,8 @@ async function loadLectures() {
           ${allowed
             ? `<a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Google Meet</a>
                <button class="btn btn-outline btn-sm" onclick="openDoubtModal(${l.id})">💬 Doubt Room (${l.doubt_count})</button>`
-            : `<button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Enrolled Only</button>
-               <button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Doubt Room</button>`
+            : `<button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Login to Join</button>
+               <button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Login for Doubt</button>`
           }
         </div>
       </div>`;
@@ -332,18 +360,39 @@ async function loadMaterials() {
     </div>`).join("");
 }
 
+function renderAdmissionProgressHtml(record) {
+  const st = record.status || "Pending Review";
+  const s1 = "done";
+  const s2 = (st === "Docs Verified" || st === "Admitted") ? "done" : "active";
+  const s3 = st === "Admitted" ? "done" : "";
+  const rollText = record.roll_number ? ` • <strong>Roll No:</strong> <code>${record.roll_number}</code>` : "";
+
+  return `
+    <div class="alert-banner alert-info" style="margin-bottom:0;display:block;">
+      <div><strong>${record.full_name}</strong> (${record.program} • ${record.class_year}) • <strong>Ref:</strong> <code>${record.ref_id}</code>${rollText}</div>
+      <div style="margin-top:4px;font-size:12px;">Current Stage: <strong>${st}</strong></div>
+      <div class="progress-steps">
+        <div class="step-pill ${s1}">1. Form Submitted ✓</div>
+        <div class="step-pill ${s2}">2. Docs Verification</div>
+        <div class="step-pill ${s3}">3. Admitted &amp; Roll No.</div>
+      </div>
+    </div>`;
+}
+
 async function submitAdmission(e) {
   e.preventDefault();
   const [program, department, dept_code] = document.getElementById("adm-program").value.split("|");
+  const full_name = document.getElementById("adm-name").value.trim();
+  const class_year = document.getElementById("adm-year").value;
   const res = await fetch("/api/inquiries", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      full_name: document.getElementById("adm-name").value.trim(),
+      full_name,
       phone: document.getElementById("adm-phone").value.trim(),
       department,
       dept_code,
-      class_year: document.getElementById("adm-year").value,
+      class_year,
       program,
       previous_percentage: document.getElementById("adm-score").value.trim(),
       message: document.getElementById("adm-note").value.trim()
@@ -352,7 +401,15 @@ async function submitAdmission(e) {
   const data = await res.json();
   const box = document.getElementById("adm-confirmation");
   box.style.display = "block";
-  box.innerHTML = `✓ Application Submitted! Reference ID: <strong>${data.application_ref}</strong>. Once Office Admin approves your documents, your Class Roll Number will be generated.`;
+  box.innerHTML = renderAdmissionProgressHtml({
+    ref_id: data.application_ref,
+    full_name,
+    program,
+    class_year,
+    status: "Pending Review",
+    roll_number: null
+  });
+  document.getElementById("track-query-input").value = data.application_ref;
   e.target.reset();
 }
 
@@ -364,12 +421,10 @@ async function trackAdmission() {
   const data = await res.json();
   box.style.display = "block";
   if (!res.ok) {
-    box.innerHTML = `<span style="color:#DC2626;font-weight:700;">${data.detail}</span>`;
+    box.innerHTML = `<div class="alert-banner alert-err" style="margin:0;">${data.detail}</div>`;
     return;
   }
-  box.innerHTML = data.roll_number
-    ? `<div class="alert-banner alert-success" style="margin:0;"><strong>🎉 Admitted!</strong> ${data.full_name} (${data.program}) • Roll Number: <code>${data.roll_number}</code></div>`
-    : `<div class="alert-banner alert-info" style="margin:0;"><strong>${data.ref_id}</strong> (${data.full_name}) • Status: <strong>${data.status}</strong></div>`;
+  box.innerHTML = renderAdmissionProgressHtml(data);
 }
 
 function toggleAiChat(force) {
