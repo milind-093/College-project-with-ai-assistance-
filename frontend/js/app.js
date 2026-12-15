@@ -1,4 +1,4 @@
-// Production Frontend Controller (v9.0) - Clean Home Page + Dedicated Role Dashboards (Student / Faculty / Admin)
+// Production Frontend Controller (v9.2) - End-to-End Visitor, Student, Faculty & Admin Portal
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -27,6 +27,7 @@ let chatHistory = [];
 let deferredPwaPrompt = null;
 let studentLecturesCache = [];
 let studentSelectedStd = "MY_CLASS";
+let activeNoticeCategory = "ALL";
 
 function syncStandaloneAppMode() {
   const isStandalone =
@@ -61,7 +62,6 @@ window.addEventListener("appinstalled", () => {
   syncStandaloneAppMode();
 });
 
-// 15 Minutes Inactivity Limit
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 let lastActivityTime = Number(localStorage.getItem("bgc_last_activity") || Date.now());
 
@@ -290,23 +290,61 @@ async function submitUnifiedLogin(e) {
   await openActiveRoleDashboard();
 }
 
-// ==================== STUDENT DEDICATED DASHBOARD LOGIC ====================
+// ==================== STUDENT DASHBOARD ====================
 async function loadStudentDashboard() {
   if (!currentStudent) return;
-
   const yearCode = (currentStudent.roll_id || "").split("-")[2] || currentStudent.class_year || "";
-  document.getElementById("student-profile-card").innerHTML = `
+
+  document.getElementById("student-id-card").innerHTML = `
     <div>
-      <strong>🎓 ${currentStudent.name}</strong> • Roll ID: <code>${currentStudent.roll_id}</code><br>
-      <span style="font-size:12.5px;"><strong>Department:</strong> ${currentStudent.department} • <strong>Program / Std:</strong> ${currentStudent.program} ${yearCode ? `(${yearCode})` : ""}</span>
+      <div style="font-size:11px;letter-spacing:0.08em;color:#FDE68A;font-weight:800;">PDEA'S BABURAOJI GHOLAP COLLEGE • DIGITAL STUDENT PASS</div>
+      <h3 style="margin:4px 0;font-size:20px;">${currentStudent.name}</h3>
+      <div style="font-size:13px;opacity:0.95;">Roll ID: <code>${currentStudent.roll_id}</code> • Dept: <strong>${currentStudent.department}</strong> • Class: <strong>${currentStudent.program}</strong></div>
     </div>
-    <span style="font-size:11.5px;font-weight:700;background:#ECFDF5;color:#065F46;padding:5px 10px;border-radius:999px;border:1px solid #A7F3D0;">✓ Active Student Session</span>
+    <span style="background:rgba(253,230,138,0.18);border:1px solid #FDE68A;color:#FDE68A;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;">Std: ${yearCode || "Active"}</span>
   `;
 
   const lecRes = await fetch(`/api/lectures?department=${encodeURIComponent(currentStudent.department)}`);
   studentLecturesCache = await lecRes.json();
   studentSelectedStd = "MY_CLASS";
   renderStudentLecturesAndCalls();
+
+  const acadRes = await fetch(`/api/student/academics?roll_id=${encodeURIComponent(currentStudent.roll_id)}`);
+  if (acadRes.ok) {
+    const acad = await acadRes.json();
+    document.getElementById("stu-att-pct").textContent = `${acad.attendance.percentage}%`;
+    document.getElementById("stu-att-ratio").textContent = `${acad.attendance.present}/${acad.attendance.total}`;
+    document.getElementById("stu-assign-cnt").textContent = acad.assignments.length;
+
+    if (acad.marks.length) {
+      const avg = (acad.marks.reduce((acc, m) => acc + (m.marks_obtained / (m.max_marks || 1)) * 100, 0) / acad.marks.length).toFixed(1);
+      document.getElementById("stu-marks-avg").textContent = `${avg}%`;
+      document.getElementById("student-marks-list").innerHTML = acad.marks.map(m => `
+        <div class="list-item">
+          <strong>${m.subject}</strong> (${m.exam_type})<br>
+          <span style="font-size:13px;color:#065F46;font-weight:700;">Score: ${m.marks_obtained} / ${m.max_marks}</span>
+        </div>
+      `).join("");
+    } else {
+      document.getElementById("stu-marks-avg").textContent = "N/A";
+      document.getElementById("student-marks-list").innerHTML = `<p style="font-size:13px;color:#64748B;">Marks abhi publish nahi hue hain.</p>`;
+    }
+
+    document.getElementById("student-attendance-list").innerHTML = acad.attendance.records.map(a => `
+      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
+        <div><strong>${a.subject}</strong><br><span style="font-size:12px;color:#475569;">${a.date} • ${a.course_class}</span></div>
+        <span style="font-size:12px;font-weight:800;color:${a.status === "Present" ? "#059669" : "#DC2626"};">${a.status}</span>
+      </div>
+    `).join("") || `<p style="font-size:13px;color:#64748B;">Attendance records available nahi hain.</p>`;
+
+    document.getElementById("student-assignments-list").innerHTML = acad.assignments.map(w => `
+      <div class="list-item">
+        <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${w.subject} • Due: ${w.due_date}</div>
+        <h4>${w.title}</h4>
+        <p style="font-size:13px;color:#475569;margin:0;">${w.description || ""}</p>
+      </div>
+    `).join("") || `<p style="font-size:13px;color:#64748B;">Koi pending assignment nahi hai.</p>`;
+  }
 
   const matRes = await fetch(`/api/materials?department=${encodeURIComponent(currentStudent.department)}`);
   const materials = await matRes.json();
@@ -315,19 +353,9 @@ async function loadStudentDashboard() {
       <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${m.department} • ${m.course_year}</div>
       <h4>${m.title}</h4>
       <p style="font-size:13px;color:#475569;margin:4px 0 8px;">${m.notes_summary || ""}</p>
-      ${m.resource_link ? `<a href="${m.resource_link}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">📥 Open Study Notes</a>` : ""}
+      ${m.resource_link ? `<a href="${m.resource_link}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">📥 Open / Download Notes</a>` : ""}
     </div>
-  `).join("") || `<p style="font-size:13px;color:#64748B;">Abhi aapke department ke notes upload nahi hue hain.</p>`;
-
-  const notRes = await fetch("/api/notices");
-  const notices = await notRes.json();
-  document.getElementById("student-notices-list").innerHTML = notices.slice(0, 5).map(n => `
-    <div class="list-item">
-      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${n.category} • ${n.created_at}</div>
-      <h4>${n.title}</h4>
-      <p style="font-size:13px;color:#475569;margin:0;">${n.description}</p>
-    </div>
-  `).join("");
+  `).join("") || `<p style="font-size:13px;color:#64748B;">Abhi study notes available nahi hain.</p>`;
 }
 
 function setStudentStdFilter(val) {
@@ -338,14 +366,12 @@ function setStudentStdFilter(val) {
 function renderStudentLecturesAndCalls() {
   if (!currentStudent) return;
   const yearCode = ((currentStudent.roll_id || "").split("-")[2] || currentStudent.class_year || "").toUpperCase();
-
   const myClassLectures = yearCode
     ? studentLecturesCache.filter(l => (l.course_class || "").toUpperCase().includes(yearCode))
     : studentLecturesCache;
   const effectiveMyList = myClassLectures.length ? myClassLectures : studentLecturesCache;
 
-  const filterBar = document.getElementById("student-std-filter-bar");
-  filterBar.innerHTML = `
+  document.getElementById("student-std-filter-bar").innerHTML = `
     <button type="button" class="btn btn-sm ${studentSelectedStd === "MY_CLASS" ? "btn-purple" : "btn-outline"}" onclick="setStudentStdFilter('MY_CLASS')">
       My Std (${yearCode || currentStudent.department}) (${effectiveMyList.length})
     </button>
@@ -355,6 +381,7 @@ function renderStudentLecturesAndCalls() {
   `;
 
   const activeList = studentSelectedStd === "ALL_DEPT" ? studentLecturesCache : effectiveMyList;
+  document.getElementById("stu-meet-cnt").textContent = activeList.length;
 
   document.getElementById("student-timetable-box").innerHTML = `
     <table style="width:100%;border-collapse:collapse;font-size:13.5px;text-align:left;">
@@ -364,7 +391,7 @@ function renderStudentLecturesAndCalls() {
           <th style="padding:12px 14px;">Subject</th>
           <th style="padding:12px 14px;">Faculty</th>
           <th style="padding:12px 14px;">Time Slot</th>
-          <th style="padding:12px 14px;">Live Call Action</th>
+          <th style="padding:12px 14px;">Live Call</th>
         </tr>
       </thead>
       <tbody>
@@ -374,11 +401,9 @@ function renderStudentLecturesAndCalls() {
             <td style="padding:12px 14px;font-weight:600;">${l.subject}</td>
             <td style="padding:12px 14px;color:#475569;">${l.teacher_name}</td>
             <td style="padding:12px 14px;font-weight:600;">🕒 ${l.time_slot}</td>
-            <td style="padding:12px 14px;">
-              <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Join Call</a>
-            </td>
+            <td style="padding:12px 14px;"><a href="${l.meeting_link}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📹 Join Call</a></td>
           </tr>
-        `).join("") || `<tr><td colspan="5" style="padding:16px;color:#64748B;">Aapki class ke liye abhi koi lecture scheduled nahi hai.</td></tr>`}
+        `).join("") || `<tr><td colspan="5" style="padding:16px;color:#64748B;">Koi lecture scheduled nahi hai.</td></tr>`}
       </tbody>
     </table>
   `;
@@ -388,10 +413,10 @@ function renderStudentLecturesAndCalls() {
       <div>
         <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${l.course_class}</span>
         <h3 style="font-size:17px;margin:10px 0 6px;">${l.subject}</h3>
-        <p style="font-size:13px;color:#475569;"><strong>Faculty:</strong> ${l.teacher_name}<br><strong>Department:</strong> ${l.department}<br><strong>Schedule:</strong> ${l.time_slot}</p>
+        <p style="font-size:13px;color:#475569;"><strong>Faculty:</strong> ${l.teacher_name}<br><strong>Room:</strong> ${l.room_no}<br><strong>Schedule:</strong> ${l.time_slot}</p>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;">
-        <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Google Meet</a>
+        <a href="${l.meeting_link}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📹 Google Meet</a>
         <button class="btn btn-outline btn-sm" onclick="openDoubtModal(${l.id})">💬 Doubt Room (${l.doubt_count})</button>
       </div>
     </div>
@@ -534,17 +559,24 @@ async function loadCalendar() {
     </div>`).join("");
 }
 
+function filterNotices(cat) {
+  activeNoticeCategory = cat;
+  loadNotices();
+}
+
 async function loadNotices() {
-  const res = await fetch("/api/notices");
+  const q = activeNoticeCategory && activeNoticeCategory !== "ALL"
+    ? `?category=${encodeURIComponent(activeNoticeCategory)}`
+    : "";
+  const res = await fetch(`/api/notices${q}`);
   const items = await res.json();
   document.getElementById("notices-list").innerHTML = items.map(n => {
     const encTitle = encodeURIComponent(n.title || "Circular");
     const encCat = encodeURIComponent(n.category || "Notice");
     const encDate = encodeURIComponent(n.created_at || "");
     const encDesc = encodeURIComponent(n.description || "");
-    const externalUrl = n.file_url || n.link || n.attachment_url || "";
-    const extraLinkBtn = externalUrl
-      ? `<a href="${externalUrl}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📄 Open Attachment</a>`
+    const fileBtn = n.file_url
+      ? `<a href="${n.file_url}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📄 Open Circular File</a>`
       : "";
 
     return `
@@ -554,10 +586,10 @@ async function loadNotices() {
         <p style="font-size:13px;color:#475569;">${n.description}</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
           <button type="button" class="btn btn-outline btn-sm" onclick="downloadCircularLetter(decodeURIComponent('${encTitle}'), decodeURIComponent('${encCat}'), decodeURIComponent('${encDate}'), decodeURIComponent('${encDesc}'))">⬇ Download Circular</button>
-          ${extraLinkBtn}
+          ${fileBtn}
         </div>
       </div>`;
-  }).join("");
+  }).join("") || `<p style="font-size:13px;color:#64748B;">Is category mein koi circular nahi hai.</p>`;
 }
 
 function renderAdmissionProgressHtml(record) {
@@ -566,11 +598,13 @@ function renderAdmissionProgressHtml(record) {
   const s2 = (st === "Docs Verified" || st === "Admitted") ? "done" : "active";
   const s3 = st === "Admitted" ? "done" : "";
   const rollText = record.roll_number ? ` • <strong>Roll No:</strong> <code>${record.roll_number}</code>` : "";
+  const remarkText = record.admin_remark ? `<div style="margin-top:4px;font-size:12px;"><strong>Remark:</strong> ${record.admin_remark}</div>` : "";
 
   return `
     <div class="alert-banner alert-info" style="margin-bottom:0;display:block;">
       <div><strong>${record.full_name}</strong> (${record.program} • ${record.class_year}) • <strong>Ref:</strong> <code>${record.ref_id}</code>${rollText}</div>
       <div style="margin-top:4px;font-size:12px;">Current Stage: <strong>${st}</strong></div>
+      ${remarkText}
       <div class="progress-steps">
         <div class="step-pill ${s1}">1. Form Submitted ✓</div>
         <div class="step-pill ${s2}">2. Docs Verification</div>
@@ -720,7 +754,16 @@ async function verifyRealOtpReset(e) {
   document.getElementById("auth-login-view").style.display = "block";
 }
 
-// ==================== FACULTY & ADMIN DEDICATED WORKSPACES ====================
+// ==================== FACULTY WORKSPACE ====================
+async function copyMeetLink(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    alert("Google Meet link copy ho gaya!");
+  } catch (e) {
+    prompt("Meeting link copy karein:", url);
+  }
+}
+
 async function refreshFacultyWorkspace() {
   const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
   if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
@@ -734,11 +777,21 @@ async function refreshFacultyWorkspace() {
 
   const lecRes = await fetch(`/api/lectures?department=${encodeURIComponent(currentStaff.department)}`);
   const lecs = await lecRes.json();
-  document.getElementById("ws-my-lectures").innerHTML = lecs.map(l => `
-    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <div style="font-size:12px;"><strong>${l.subject}</strong> (${l.course_class})<br>${l.time_slot}</div>
-      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="facultyDeleteLecture(${l.id})">Delete</button>
-    </div>`).join("");
+  document.getElementById("ws-my-lectures").innerHTML = lecs.map(l => {
+    const safeMeetUrl = (l.meeting_link || "https://meet.google.com/new").replace(/'/g, "\\'");
+    return `
+      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="font-size:12px;">
+          <strong>${l.subject}</strong> (${l.course_class})<br>
+          <span style="color:#475569;">🕒 ${l.time_slot} • ${l.teacher_name}</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <a href="${l.meeting_link || "https://meet.google.com/new"}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📹 Start / Join Meet</a>
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyMeetLink('${safeMeetUrl}')">📋 Copy Link</button>
+          <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="facultyDeleteLecture(${l.id})">Delete</button>
+        </div>
+      </div>`;
+  }).join("") || "<p style='font-size:13px;color:#64748B;'>Abhi koi lecture scheduled nahi hai.</p>";
 
   const res = await fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } });
   const doubts = await res.json();
@@ -782,6 +835,63 @@ async function facultyDeleteLecture(id) {
   await refreshFacultyWorkspace();
 }
 
+async function facultyMarkAttendance(e) {
+  e.preventDefault();
+  const res = await fetch("/api/staff/attendance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      student_roll: document.getElementById("att-roll").value.trim(),
+      student_name: document.getElementById("att-name").value.trim(),
+      course_class: document.getElementById("att-class").value.trim(),
+      attendance_date: document.getElementById("att-date").value.trim(),
+      subject: document.getElementById("att-subject").value.trim(),
+      status: document.getElementById("att-status").value
+    })
+  });
+  if (res.ok) {
+    alert("Attendance saved!");
+  }
+}
+
+async function facultyAddMarks(e) {
+  e.preventDefault();
+  const res = await fetch("/api/staff/marks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      student_roll: document.getElementById("mrk-roll").value.trim(),
+      student_name: document.getElementById("mrk-name").value.trim(),
+      course_class: document.getElementById("mrk-class").value.trim(),
+      subject: document.getElementById("mrk-subject").value.trim(),
+      marks_obtained: Number(document.getElementById("mrk-got").value),
+      max_marks: Number(document.getElementById("mrk-max").value || 50)
+    })
+  });
+  if (res.ok) {
+    e.target.reset();
+    alert("Student marks saved!");
+  }
+}
+
+async function facultyCreateAssignment(e) {
+  e.preventDefault();
+  const res = await fetch("/api/staff/assignments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      title: document.getElementById("asg-title").value.trim(),
+      course_class: document.getElementById("asg-class").value.trim(),
+      subject: document.getElementById("asg-subject").value.trim(),
+      due_date: document.getElementById("asg-due").value.trim()
+    })
+  });
+  if (res.ok) {
+    e.target.reset();
+    alert("Assignment published!");
+  }
+}
+
 async function facultyUploadMaterial(e) {
   e.preventDefault();
   const res = await fetch("/api/staff/materials", {
@@ -798,7 +908,21 @@ async function facultyUploadMaterial(e) {
   });
   if (res.ok) {
     e.target.reset();
-    alert("Study Notes published!");
+    alert("Study Notes link published!");
+  }
+}
+
+async function facultyUploadMaterialFile(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const res = await fetch("/api/staff/materials/upload", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${authToken}` },
+    body: fd
+  });
+  if (res.ok) {
+    e.target.reset();
+    alert("Study Notes file uploaded!");
   }
 }
 
@@ -813,9 +937,19 @@ async function replyDoubt(id) {
   await refreshFacultyWorkspace();
 }
 
+// ==================== ADMIN WORKSPACE ====================
 async function refreshAdminWorkspace() {
+  const ovRes = await fetch("/api/admin/overview", { headers: { Authorization: `Bearer ${authToken}` } });
+  if (ovRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
+  if (ovRes.ok) {
+    const ov = await ovRes.json();
+    document.getElementById("kpi-students").textContent = ov.total_admitted_students;
+    document.getElementById("kpi-pending").textContent = ov.pending_admissions;
+    document.getElementById("kpi-staff").textContent = ov.active_staff;
+    document.getElementById("kpi-doubts").textContent = ov.open_doubts;
+  }
+
   const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
-  if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
   const stuData = await stuRes.json();
   document.getElementById("adm-total-stu-count").textContent = stuData.total_students;
   document.getElementById("ws-admin-all-students").innerHTML = stuData.students.map(s => `
@@ -830,22 +964,30 @@ async function refreshAdminWorkspace() {
     <div class="list-item" style="font-size:12px;">
       <strong>${u.full_name}</strong> (${u.role.toUpperCase()})<br>
       <span style="color:#475569;">${u.department} • ${u.email} • 📱 ${u.phone}</span>
-      <div style="display:flex;gap:6px;margin-top:6px;">
-        <input id="newpass-${u.id}" type="text" placeholder="New password (min 6 chars)" style="padding:5px 8px;font-size:11.5px;" />
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+        <input id="newpass-${u.id}" type="text" placeholder="New password (min 6 chars)" style="padding:5px 8px;font-size:11.5px;flex:1;min-width:140px;" />
         <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id}, '${u.full_name.replace(/'/g, "\\'")}')">Set Password</button>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${u.id})">Delete</button>
       </div>
     </div>`).join("");
 
   const inqRes = await fetch("/api/admin/inquiries", { headers: { Authorization: `Bearer ${authToken}` } });
   const rows = await inqRes.json();
   document.getElementById("ws-inquiries-list").innerHTML = rows.map(r => `
-    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-      <div style="font-size:12.5px;"><strong>${r.ref}</strong> • ${r.full_name} (${r.program})<br>📱 ${r.phone} ${r.roll_number ? `• <span style="color:#059669;font-weight:700;">Roll: ${r.roll_number}</span>` : ""}</div>
-      <select style="width:auto;" onchange="adminUpdateStatus(${r.id}, this.value)">
-        <option ${r.status === "Pending Review" ? "selected" : ""}>Pending Review</option>
-        <option ${r.status === "Docs Verified" ? "selected" : ""}>Docs Verified</option>
-        <option ${r.status === "Admitted" ? "selected" : ""}>Admitted</option>
-      </select>
+    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div style="font-size:12.5px;">
+        <strong>${r.ref}</strong> • ${r.full_name} (${r.program} • ${r.class_year})<br>
+        📱 ${r.phone} ${r.roll_number ? `• <span style="color:#059669;font-weight:700;">Roll: ${r.roll_number}</span>` : ""}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <select style="width:auto;" onchange="adminUpdateStatus(${r.id}, this.value)">
+          <option ${r.status === "Pending Review" ? "selected" : ""}>Pending Review</option>
+          <option ${r.status === "Docs Verified" ? "selected" : ""}>Docs Verified</option>
+          <option ${r.status === "Admitted" ? "selected" : ""}>Admitted</option>
+          <option ${r.status === "Rejected" ? "selected" : ""}>Rejected</option>
+        </select>
+        <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${r.id}, '${r.class_year}')">Promote Year</button>
+      </div>
     </div>`).join("");
 
   const notRes = await fetch("/api/notices");
@@ -855,6 +997,36 @@ async function refreshAdminWorkspace() {
       <div style="font-size:12px;"><strong>${n.title}</strong> (${n.category})</div>
       <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${n.id})">Delete</button>
     </div>`).join("");
+
+  const calRes = await fetch("/api/calendar");
+  const cals = await calRes.json();
+  document.getElementById("ws-calendar-list").innerHTML = cals.map(c => `
+    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="font-size:12px;"><strong>${c.title}</strong> (${c.event_date})</div>
+      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteCalendar(${c.id})">Delete</button>
+    </div>`).join("");
+
+  const evRes = await fetch("/api/events");
+  const evs = await evRes.json();
+  document.getElementById("ws-events-list").innerHTML = evs.map(ev => `
+    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="font-size:12px;"><strong>${ev.title}</strong> (${ev.tag})</div>
+      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteEvent(${ev.id})">Delete</button>
+    </div>`).join("");
+}
+
+async function downloadAdminAdmissionsCsv() {
+  const res = await fetch("/api/admin/inquiries/export.csv", { headers: { Authorization: `Bearer ${authToken}` } });
+  if (!res.ok) return;
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "bgc_admissions_students.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 async function adminCreateStaff(e) {
@@ -902,6 +1074,19 @@ async function adminSetStaffPassword(staffId, staffName) {
   alert(`${staffName} ka naya password save ho gaya hai!`);
 }
 
+async function adminDeleteStaff(staffId) {
+  const res = await fetch(`/api/admin/staff/${staffId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    alert(data.detail || "Delete failed");
+    return;
+  }
+  await refreshAdminWorkspace();
+}
+
 async function adminDirectEnrollStudent(e) {
   e.preventDefault();
   const [program, department, dept_code] = document.getElementById("adm-direct-program").value.split("|");
@@ -936,6 +1121,17 @@ async function adminUpdateStatus(id, status) {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({ status })
+  });
+  await refreshAdminWorkspace();
+}
+
+async function adminPromoteYear(id, currentYear) {
+  const nextMap = { FY: "SY", SY: "TY", TY: "PG / Alumni" };
+  const nextYear = nextMap[currentYear] || "SY";
+  await fetch(`/api/admin/inquiries/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({ status: "Admitted", class_year: nextYear })
   });
   await refreshAdminWorkspace();
 }
@@ -984,8 +1180,18 @@ async function adminCreateCalendar(e) {
   if (res.ok) {
     e.target.reset();
     await loadCalendar();
+    await refreshAdminWorkspace();
     alert("Calendar event added!");
   }
+}
+
+async function adminDeleteCalendar(id) {
+  await fetch(`/api/admin/calendar/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  await loadCalendar();
+  await refreshAdminWorkspace();
 }
 
 async function adminUploadEventFile(e) {
@@ -999,8 +1205,18 @@ async function adminUploadEventFile(e) {
   if (res.ok) {
     e.target.reset();
     await loadEventsGallery();
+    await refreshAdminWorkspace();
     alert("Event photo uploaded & added to Gallery!");
   }
+}
+
+async function adminDeleteEvent(id) {
+  await fetch(`/api/admin/events/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  await loadEventsGallery();
+  await refreshAdminWorkspace();
 }
 
 function closeModal(id) {
@@ -1030,7 +1246,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderActiveUserBanner();
   await Promise.all([loadEventsGallery(), loadCalendar(), loadNotices()]);
 
-  // Agar user pehle se logged in hai toh sidha uska role dashboard kholein
   if (currentStudent || (authToken && currentStaff)) {
     await openActiveRoleDashboard();
   }
