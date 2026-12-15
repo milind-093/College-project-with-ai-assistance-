@@ -1,8 +1,8 @@
 {
   "name": "Baburaoji Gholap College Portal",
   "short_name": "BGC Portal",
-  "description": "PDEA's Baburaoji Gholap College, Sangvi, Pune — Official Student, Faculty & Admin Campus Portal",
-  "start_url": "/",
+  "description": "PDEA's Baburaoji Gholap College, Sangvi, Pune — Official Campus Portal",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "background_color": "#F8FAFC",
