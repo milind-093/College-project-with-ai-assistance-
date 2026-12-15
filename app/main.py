@@ -1,48 +1,66 @@
-import hmac
+import csv
+import io
 import os
-import time
-from datetime import datetime, timezone, timedelta
-from pathlib import Path
-from typing import List, Optional
-from fastapi import FastAPI, Depends, HTTPException, Header, UploadFile, File, Form
+import uuid
+from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.config import settings
-from app.database import (
-    init_db,
-    get_db,
-    StaffUser,
-    PasswordResetOTP,
-    Notice,
-    StudyMaterial,
-    LectureSchedule,
-    LectureDoubt,
-    AcademicCalendarEvent,
-    CampusEventPhoto,
-    AdmissionInquiry,
-)
-from app.security import (
-    hash_password,
-    verify_password,
-    generate_numeric_otp,
-    hash_otp,
+from app.ai_service import generate_campus_reply
+from app.auth import (
     create_access_token,
     decode_access_token,
+    hash_password,
+    verify_password,
+    request_password_reset_otp,
+    verify_otp_and_reset_password,
 )
-from app.otp_service import dispatch_real_time_otp
-from app.guardrails import inspect_and_sanitize_input
-from app.ai_service import generate_campus_reply
+from app.config import settings
+from app.database import Base, SessionLocal, engine, get_db
+from app.models import (
+    AcademicCalendarEvent,
+    AdmissionInquiry,
+    AssignmentItem,
+    AttendanceRecord,
+    CampusEventPhoto,
+    CampusNotice,
+    LectureDoubt,
+    LiveLecture,
+    StaffUser,
+    StudentMark,
+    StudyMaterial,
+    now_ist_str,
+)
+from app.rag_engine import seed_default_knowledge
+from app.schemas import (
+    AssignmentCreate,
+    AttendanceCreate,
+    CalendarCreate,
+    ChatRequest,
+    DoubtCreate,
+    DoubtReply,
+    ForgotPasswordOtpRequest,
+    ForgotPasswordVerifyResetRequest,
+    InquiryCreate,
+    InquiryStatusUpdate,
+    LectureCreate,
+    MarkCreate,
+    MaterialCreate,
+    NoticeCreate,
+    StaffCreate,
+    StaffPasswordUpdate,
+    UnifiedLoginRequest,
+)
 
-IST = timezone(timedelta(hours=5, minutes=30))
+Base.metadata.create_all(bind=engine)
+
+os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
-    title="PDEA's Baburaoji Gholap College Production API v8",
-    description="Zero-Cost Production Web App & PWA with Unified Login, Real-Time Dual OTP, Course-Restricted Classes, Auto Roll Numbers & Event Gallery",
-    version="8.0.0",
+    title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
+    version="9.2.0",
 )
 
 app.add_middleware(
@@ -54,438 +72,358 @@ app.add_middleware(
 )
 
 
+def _format_slot(start_t: str | None, end_t: str | None, fallback: str | None) -> str:
+    if fallback and fallback.strip():
+        return fallback.strip()
+    return f"{start_t or '10:00'} - {end_t or '11:00'} IST"
+
+
+def _seed_initial_data(db: Session) -> None:
+    seed_default_knowledge(db)
+
+    if db.query(StaffUser).count() == 0:
+        db.add_all([
+            StaffUser(
+                full_name="Dr. A. Deshmukh (Office Admin)",
+                email="admin@bgc.edu.in",
+                phone="9823010001",
+                password_hash=hash_password("Admin@BGC2026"),
+                role="admin",
+                department="Central Administration",
+            ),
+            StaffUser(
+                full_name="Prof. S. Kulkarni",
+                email="faculty.cs@bgc.edu.in",
+                phone="9823010002",
+                password_hash=hash_password("Faculty@BGC2026"),
+                role="faculty",
+                department="Computer Science",
+            ),
+            StaffUser(
+                full_name="Prof. M. Deshpande",
+                email="faculty.com@bgc.edu.in",
+                phone="9823010003",
+                password_hash=hash_password("Faculty@BGC2026"),
+                role="faculty",
+                department="Commerce",
+            ),
+        ])
+        db.commit()
+
+    if db.query(AdmissionInquiry).count() == 0:
+        db.add_all([
+            AdmissionInquiry(
+                ref_code="BGC-2026-0001",
+                roll_number="BGC-BCS-SY-2026-01",
+                full_name="Rohan Shinde",
+                phone="9850112233",
+                department="Computer Science",
+                dept_code="BCS",
+                class_year="SY",
+                program="B.Sc. Computer Science (BCS)",
+                previous_percentage="86.40% (Open)",
+                message="Enrolled SY CS student",
+                status="Admitted",
+            ),
+            AdmissionInquiry(
+                ref_code="BGC-2026-0002",
+                roll_number=None,
+                full_name="Snehal Pawar",
+                phone="9850112244",
+                department="Commerce",
+                dept_code="BCOM",
+                class_year="FY",
+                program="B.Com (NEP 2020 Honours)",
+                previous_percentage="81.20% (OBC)",
+                message="MahaDBT scholarship inquiry",
+                status="Docs Verified",
+            ),
+        ])
+        db.commit()
+
+    if db.query(LiveLecture).count() == 0:
+        db.add_all([
+            LiveLecture(
+                subject="AI & Python Programming (NEP Major)",
+                department="Computer Science",
+                course_class="SY B.Sc. Computer Science",
+                teacher_name="Prof. S. Kulkarni",
+                teacher_email="faculty.cs@bgc.edu.in",
+                time_slot="10:00 - 11:30 IST",
+                room_no="Lab 2 / Google Meet",
+                meeting_link="https://meet.google.com/new",
+            ),
+            LiveLecture(
+                subject="Corporate Accounting & FinTech",
+                department="Commerce",
+                course_class="TY B.Com (NEP Honours)",
+                teacher_name="Prof. M. Deshpande",
+                teacher_email="faculty.com@bgc.edu.in",
+                time_slot="11:30 - 12:30 IST",
+                room_no="Room 104 / Google Meet",
+                meeting_link="https://meet.google.com/new",
+            ),
+        ])
+        db.commit()
+
+    if db.query(CampusNotice).count() == 0:
+        db.add_all([
+            CampusNotice(
+                title="SPPU Winter Semester Exam Form & ABC ID Notice",
+                category="SPPU Exam",
+                description="Students must link Digilocker ABC ID on SPPU profile before submitting exam forms.",
+                badge="NEW",
+            ),
+            CampusNotice(
+                title="FY B.Sc. (Computer Science) & B.Com NEP Merit List",
+                category="Admission",
+                description="Second merit list for First Year UG admissions at New Sangvi campus is published.",
+                badge="ACTIVE",
+            ),
+        ])
+        db.commit()
+
+    if db.query(AcademicCalendarEvent).count() == 0:
+        db.add_all([
+            AcademicCalendarEvent(
+                event_date="24 Dec 2026",
+                title="MahaDBT & EBC Scholarship Biometric Verification",
+                event_type="Scholarship",
+                details="Admin Block Counter 3 • Carry Aadhaar seeding & income/caste documents.",
+            ),
+            AcademicCalendarEvent(
+                event_date="18 Jan 2027",
+                title="SPPU Practical & Viva Examination Schedule",
+                event_type="Exam",
+                details="Science & CS laboratories • Carry certified journals & hall ticket.",
+            ),
+        ])
+        db.commit()
+
+    if db.query(CampusEventPhoto).count() == 0:
+        db.add_all([
+            CampusEventPhoto(
+                title="SPPU Degree Distribution & Merit Felicitation",
+                tag="Convocation • Sangvi",
+                description="Honouring university rankers across Science, Commerce, Arts, and B.Voc programs.",
+                image_url="https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1200&q=80",
+                featured_in_hero=True,
+            ),
+            CampusEventPhoto(
+                title="DBT Star Science & Innovation Exhibition",
+                tag="Science Fest • Sangvi",
+                description="Students presenting working AI, IoT, and analytical science models.",
+                image_url="https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=1200&q=80",
+                featured_in_hero=False,
+            ),
+        ])
+        db.commit()
+
+    if db.query(StudyMaterial).count() == 0:
+        db.add_all([
+            StudyMaterial(
+                title="Python & RAG Fundamentals — Unit 1 to 3 Notes",
+                department="Computer Science",
+                course_year="SY B.Sc. CS",
+                subject="AI & Python Programming",
+                resource_link="https://www.pdeabgcollege.edu.in/",
+                notes_summary="Functions, file handling, data structures, and practical lab questions.",
+                uploaded_by="Prof. S. Kulkarni",
+            ),
+            StudyMaterial(
+                title="Corporate Accounting Solved Problems",
+                department="Commerce",
+                course_year="TY B.Com",
+                subject="Corporate Accounting & FinTech",
+                resource_link="https://www.pdeabgcollege.edu.in/",
+                notes_summary="Share capital, amalgamation basics, and financial statement notes.",
+                uploaded_by="Prof. M. Deshpande",
+            ),
+        ])
+        db.commit()
+
+    if db.query(AttendanceRecord).count() == 0:
+        db.add_all([
+            AttendanceRecord(
+                student_roll="BGC-BCS-SY-2026-01",
+                student_name="Rohan Shinde",
+                department="Computer Science",
+                course_class="SY B.Sc. Computer Science",
+                subject="AI & Python Programming (NEP Major)",
+                attendance_date="14 Dec 2026",
+                status="Present",
+                marked_by="Prof. S. Kulkarni",
+            ),
+            AttendanceRecord(
+                student_roll="BGC-BCS-SY-2026-01",
+                student_name="Rohan Shinde",
+                department="Computer Science",
+                course_class="SY B.Sc. Computer Science",
+                subject="AI & Python Programming (NEP Major)",
+                attendance_date="15 Dec 2026",
+                status="Present",
+                marked_by="Prof. S. Kulkarni",
+            ),
+        ])
+        db.commit()
+
+    if db.query(StudentMark).count() == 0:
+        db.add_all([
+            StudentMark(
+                student_roll="BGC-BCS-SY-2026-01",
+                student_name="Rohan Shinde",
+                department="Computer Science",
+                course_class="SY B.Sc. Computer Science",
+                subject="AI & Python Programming (NEP Major)",
+                exam_type="Internal Assessment",
+                marks_obtained=42.0,
+                max_marks=50.0,
+                graded_by="Prof. S. Kulkarni",
+            ),
+        ])
+        db.commit()
+
+    if db.query(AssignmentItem).count() == 0:
+        db.add_all([
+            AssignmentItem(
+                title="Practical 4: Build a CLI/Web Task & Notes Module",
+                department="Computer Science",
+                course_class="SY B.Sc. Computer Science",
+                subject="AI & Python Programming (NEP Major)",
+                due_date="28 Dec 2026",
+                description="Submit clean modular code with test cases and output screenshots.",
+                created_by="Prof. S. Kulkarni",
+            ),
+        ])
+        db.commit()
+
+
 @app.on_event("startup")
 def on_startup():
-    init_db()
+    db = SessionLocal()
+    try:
+        _seed_initial_data(db)
+    finally:
+        db.close()
 
 
-def _normalize_indian_mobile(phone: str) -> str:
-    digits = "".join(ch for ch in phone if ch.isdigit())
-    if len(digits) == 12 and digits.startswith("91"):
-        digits = digits[2:]
-    return digits
-
-
-class UnifiedLoginRequest(BaseModel):
-    identifier: str = Field(..., min_length=3, max_length=150)
-    secret: str = Field(..., min_length=4, max_length=128)
-
-
-class LoginRequest(BaseModel):
-    email: str = Field(..., min_length=4, max_length=150)
-    password: str = Field(..., min_length=4, max_length=128)
-    expected_role: Optional[str] = None
-
-
-class StudentVerifyRequest(BaseModel):
-    roll_id: str = Field(..., min_length=4, max_length=64)
-    phone: str = Field(..., min_length=10, max_length=15)
-
-
-class ForgotOtpRequest(BaseModel):
-    email: str = Field(..., min_length=4, max_length=150)
-    phone: str = Field(..., min_length=10, max_length=15)
-
-
-class ForgotOtpVerifyReset(BaseModel):
-    email: str = Field(..., min_length=4, max_length=150)
-    phone: str = Field(..., min_length=10, max_length=15)
-    otp: str = Field(..., min_length=6, max_length=6)
-    new_password: str = Field(..., min_length=6, max_length=128)
-
-
-class StaffCreateRequest(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
-    email: str = Field(..., min_length=5, max_length=150)
-    phone: str = Field(..., min_length=10, max_length=15)
-    password: str = Field(..., min_length=6, max_length=128)
-    role: str = Field(..., pattern="^(admin|faculty)$")
-    department: str = Field(..., min_length=2, max_length=100)
-
-
-class AdminPasswordResetRequest(BaseModel):
-    new_password: str = Field(..., min_length=6, max_length=128)
-
-
-class ChatTurn(BaseModel):
-    role: str
-    content: str
-
-
-class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=2000)
-    history: Optional[List[ChatTurn]] = []
-
-
-class DoubtCreate(BaseModel):
-    student_roll: str = Field(..., min_length=4, max_length=64)
-    student_name: str = Field(..., min_length=2, max_length=120)
-    student_class: str = Field(..., min_length=2, max_length=80)
-    topic_name: str = Field(..., min_length=2, max_length=160)
-    question: str = Field(..., min_length=3, max_length=1500)
-
-
-class DoubtReplyCreate(BaseModel):
-    teacher_reply: str = Field(..., min_length=2, max_length=2000)
-
-
-class InquiryCreate(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
-    email: str = Field(default="student@bgc.edu.in", max_length=150)
-    phone: str = Field(..., min_length=10, max_length=20)
-    department: str = Field(..., min_length=2, max_length=80)
-    dept_code: str = Field(default="GEN", max_length=20)
-    class_year: str = Field(default="FY", max_length=16)
-    program: str = Field(..., min_length=2, max_length=120)
-    previous_percentage: Optional[str] = ""
-    message: Optional[str] = ""
-
-
-class InquiryStatusUpdate(BaseModel):
-    status: str = Field(..., min_length=2, max_length=40)
-
-
-class NoticeCreate(BaseModel):
-    title: str = Field(..., min_length=4, max_length=255)
-    category: str = Field(default="General", max_length=64)
-    description: str = Field(..., min_length=5)
-    badge: Optional[str] = Field(default="NEW", max_length=32)
-
-
-class MaterialCreate(BaseModel):
-    title: str = Field(..., min_length=3, max_length=255)
-    department: str = Field(..., min_length=2, max_length=100)
-    course_year: str = Field(..., min_length=2, max_length=64)
-    subject: str = Field(..., min_length=2, max_length=120)
-    resource_link: str = Field(default="https://www.pdeabgcollege.edu.in/", max_length=500)
-    notes_summary: Optional[str] = ""
-
-
-class LectureCreate(BaseModel):
-    subject: str = Field(..., min_length=2, max_length=150)
-    course_class: str = Field(..., min_length=2, max_length=80)
-    day_of_week: str = Field(default="Mon - Sat", max_length=32)
-    start_time: str = Field(default="10:30", max_length=16)
-    end_time: str = Field(default="11:30", max_length=16)
-    room_no: str = Field(default="Google Meet Live", max_length=64)
-    meeting_link: Optional[str] = "https://meet.google.com/new"
-
-
-class CalendarEventCreate(BaseModel):
-    event_date: str = Field(..., min_length=3, max_length=40)
-    title: str = Field(..., min_length=3, max_length=200)
-    event_type: str = Field(default="Academic", max_length=64)
-    details: str = Field(..., min_length=4)
-
-
-class EventPhotoUrlCreate(BaseModel):
-    tag: str = Field(..., min_length=2, max_length=80)
-    title: str = Field(..., min_length=2, max_length=200)
-    description: str = Field(..., min_length=2)
-    image_url: str = Field(..., min_length=5, max_length=500)
-    featured_in_hero: bool = True
-
-
-def get_current_staff(authorization: Optional[str] = Header(None)) -> dict:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid Authorization Bearer token")
+def get_current_staff(authorization: str = Header(default=""), db: Session = Depends(get_db)) -> StaffUser:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Missing or invalid Bearer token")
     token = authorization.split(" ", 1)[1].strip()
-    user_data = decode_access_token(token)
-    if not user_data:
-        raise HTTPException(status_code=401, detail="Session expired or invalid token. Please login again.")
-    return user_data
+    payload = decode_access_token(token)
+    if not payload or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Session expired or invalid token")
+    user = db.query(StaffUser).filter(StaffUser.email == payload["sub"], StaffUser.is_active == True).first()  # noqa: E712
+    if not user:
+        raise HTTPException(status_code=401, detail="Staff account not found or inactive")
+    return user
 
 
-def require_admin(user: dict = Depends(get_current_staff)) -> dict:
-    if user.get("role") != "admin":
+def require_admin(user: StaffUser = Depends(get_current_staff)) -> StaffUser:
+    if user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return user
 
 
-@app.get("/api/health")
-def health_check():
-    now_ist = datetime.now(IST)
-    return {
-        "status": "ok",
-        "college": "PDEA's Baburaoji Gholap College, Sangvi, Pune",
-        "server_time_ist": now_ist.strftime("%A, %d %b %Y • %I:%M:%S %p IST"),
-        "smtp_otp_configured": bool(settings.SMTP_USER and settings.SMTP_APP_PASSWORD),
-        "firebase_phone_configured": bool(settings.FIREBASE_WEB_API_KEY),
-    }
-
+# ==================== AUTH & PUBLIC ENDPOINTS ====================
 
 @app.post("/api/unified-login")
 def unified_login(payload: UnifiedLoginRequest, db: Session = Depends(get_db)):
     ident = payload.identifier.strip()
     secret = payload.secret.strip()
 
-    staff = db.query(StaffUser).filter(StaffUser.email == ident.lower()).first()
-    if staff:
-        if not verify_password(secret, staff.password_hash):
-            raise HTTPException(status_code=401, detail="Invalid Email or Password")
-        token = create_access_token(
-            user_id=staff.id,
-            email=staff.email,
-            role=staff.role,
-            name=staff.full_name,
-            department=staff.department,
-        )
+    if "@" in ident:
+        staff = db.query(StaffUser).filter(StaffUser.email.ilike(ident), StaffUser.is_active == True).first()  # noqa: E712
+        if not staff or not verify_password(secret, staff.password_hash):
+            raise HTTPException(status_code=401, detail="Invalid staff/admin email or password")
+        token = create_access_token({"sub": staff.email, "role": staff.role, "department": staff.department})
         return {
             "account_type": "staff",
             "access_token": token,
-            "token_type": "bearer",
             "user": {
                 "id": staff.id,
                 "full_name": staff.full_name,
                 "email": staff.email,
-                "phone": staff.phone,
                 "role": staff.role,
                 "department": staff.department,
             },
         }
 
-    phone_10 = _normalize_indian_mobile(secret)
-    stu = (
+    student = (
         db.query(AdmissionInquiry)
-        .filter(
-            AdmissionInquiry.roll_number == ident.upper(),
-            AdmissionInquiry.status == "Admitted",
-        )
+        .filter(AdmissionInquiry.roll_number.ilike(ident), AdmissionInquiry.status == "Admitted")
         .first()
     )
-    if stu and _normalize_indian_mobile(stu.phone) == phone_10 and len(phone_10) >= 10:
-        return {
-            "account_type": "student",
-            "student": {
-                "roll_id": stu.roll_number,
-                "name": stu.full_name,
-                "department": stu.department,
-                "class_year": stu.class_year,
-                "program": stu.program,
-            },
-        }
+    if not student or student.phone.strip() != secret:
+        raise HTTPException(status_code=401, detail="Invalid Roll ID or registered mobile number")
 
-    raise HTTPException(status_code=401, detail="Invalid Email/Password or Roll ID/Mobile")
-
-
-@app.post("/api/student/verify")
-def verify_admitted_student(payload: StudentVerifyRequest, db: Session = Depends(get_db)):
-    roll_clean = payload.roll_id.strip().upper()
-    phone_10 = _normalize_indian_mobile(payload.phone)
-    stu = (
-        db.query(AdmissionInquiry)
-        .filter(
-            AdmissionInquiry.roll_number == roll_clean,
-            AdmissionInquiry.status == "Admitted",
-        )
-        .first()
-    )
-    if not stu or _normalize_indian_mobile(stu.phone) != phone_10:
-        raise HTTPException(
-            status_code=401,
-            detail="Enrollment not found. Only admitted students with an Office-approved Roll Number can access department classes.",
-        )
     return {
-        "roll_id": stu.roll_number,
-        "name": stu.full_name,
-        "department": stu.department,
-        "class_year": stu.class_year,
-        "program": stu.program,
-    }
-
-
-@app.get("/api/admissions/track")
-def track_admission(q: str, db: Session = Depends(get_db)):
-    clean = q.strip()
-    phone_10 = _normalize_indian_mobile(clean)
-    rows = db.query(AdmissionInquiry).all()
-    for r in rows:
-        ref = f"BGC-2026-{r.id:04d}"
-        if ref.lower() == clean.lower() or (r.roll_number and r.roll_number.lower() == clean.lower()) or _normalize_indian_mobile(r.phone) == phone_10:
-            return {
-                "ref_id": ref,
-                "full_name": r.full_name,
-                "program": r.program,
-                "department": r.department,
-                "class_year": r.class_year,
-                "status": r.status,
-                "roll_number": r.roll_number,
-                "phone": r.phone,
-            }
-    raise HTTPException(status_code=404, detail="No admission record found for that Reference ID or Mobile Number.")
-
-
-@app.post("/api/auth/login")
-def staff_login(payload: LoginRequest, db: Session = Depends(get_db)):
-    user = db.query(StaffUser).filter(StaffUser.email == payload.email.strip().lower()).first()
-    if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid Email or Password")
-
-    if payload.expected_role and user.role != payload.expected_role:
-        raise HTTPException(
-            status_code=403,
-            detail=f"This account belongs to '{user.role.upper()}', not '{payload.expected_role.upper()}'. Switch tab.",
-        )
-
-    token = create_access_token(
-        user_id=user.id,
-        email=user.email,
-        role=user.role,
-        name=user.full_name,
-        department=user.department,
-    )
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": {
-            "id": user.id,
-            "full_name": user.full_name,
-            "email": user.email,
-            "phone": user.phone,
-            "role": user.role,
-            "department": user.department,
+        "account_type": "student",
+        "student": {
+            "name": student.full_name,
+            "roll_id": student.roll_number,
+            "department": student.department,
+            "class_year": student.class_year,
+            "program": student.program,
         },
     }
 
 
 @app.post("/api/auth/forgot-password/request-otp")
-async def request_password_reset_otp(payload: ForgotOtpRequest, db: Session = Depends(get_db)):
-    email_clean = payload.email.strip().lower()
-    phone_10 = _normalize_indian_mobile(payload.phone)
-
-    user = db.query(StaffUser).filter(StaffUser.email == email_clean).first()
-    if not user or _normalize_indian_mobile(user.phone) != phone_10:
-        raise HTTPException(
-            status_code=404,
-            detail="Email and registered mobile number do not match any Faculty/Admin record.",
-        )
-
-    otp_code = generate_numeric_otp(6)
-    otp_record = PasswordResetOTP(
-        email=email_clean,
-        phone=phone_10,
-        otp_hash=hash_otp(otp_code, email_clean),
-        expires_at=int(time.time()) + 300,
-        attempts=0,
-        used=False,
-    )
-    db.add(otp_record)
-    db.commit()
-
-    delivery = await dispatch_real_time_otp(email_clean, otp_code, user.full_name)
-    masked_phone = f"XXXXXX{phone_10[-4:]}"
-    return {
-        "status": "otp_sent",
-        "message": (
-            f"6-digit OTP sent to {email_clean} (verified with mobile {masked_phone}). Valid for 5 minutes."
-            if delivery["email_delivered"]
-            else f"6-digit OTP generated for {email_clean} / {masked_phone} (valid 5 min)."
-        ),
-        "channel": delivery["delivery_channel"],
-        "demo_otp": None if delivery["email_delivered"] else otp_code,
-    }
+def forgot_password_request_otp(payload: ForgotPasswordOtpRequest, db: Session = Depends(get_db)):
+    return request_password_reset_otp(db, payload.email, payload.phone)
 
 
 @app.post("/api/auth/forgot-password/verify-reset")
-def verify_otp_and_reset_password(payload: ForgotOtpVerifyReset, db: Session = Depends(get_db)):
-    email_clean = payload.email.strip().lower()
-    phone_10 = _normalize_indian_mobile(payload.phone)
-
-    record = (
-        db.query(PasswordResetOTP)
-        .filter(
-            PasswordResetOTP.email == email_clean,
-            PasswordResetOTP.phone == phone_10,
-            PasswordResetOTP.used == False,  # noqa: E712
-        )
-        .order_by(PasswordResetOTP.id.desc())
-        .first()
-    )
-
-    if not record:
-        raise HTTPException(status_code=400, detail="No active OTP request found. Request a new OTP.")
-    if int(time.time()) > record.expires_at:
-        record.used = True
-        db.commit()
-        raise HTTPException(status_code=400, detail="OTP expired. Request a new OTP.")
-    if record.attempts >= 3:
-        record.used = True
-        db.commit()
-        raise HTTPException(status_code=429, detail="Maximum attempts exceeded. Request a new OTP.")
-
-    if not hmac.compare_digest(hash_otp(payload.otp, email_clean), record.otp_hash):
-        record.attempts += 1
-        db.commit()
-        raise HTTPException(status_code=400, detail=f"Invalid OTP. Attempts left: {3 - record.attempts}")
-
-    user = db.query(StaffUser).filter(StaffUser.email == email_clean).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found.")
-
-    user.password_hash = hash_password(payload.new_password)
-    record.used = True
-    db.commit()
-    return {"status": "password_reset_success", "message": "OTP verified! New password encrypted & saved."}
-
-
-@app.post("/api/chat")
-async def chat_endpoint(payload: ChatRequest, db: Session = Depends(get_db)):
-    history_dicts = [{"role": h.role, "content": h.content} for h in (payload.history or [])]
-    return await generate_campus_reply(payload.message, db, history_dicts)
+def forgot_password_verify_reset(payload: ForgotPasswordVerifyResetRequest, db: Session = Depends(get_db)):
+    return verify_otp_and_reset_password(db, payload.email, payload.phone, payload.otp, payload.new_password)
 
 
 @app.get("/api/lectures")
-def list_lectures(department: Optional[str] = None, db: Session = Depends(get_db)):
-    q = db.query(LectureSchedule).order_by(LectureSchedule.id.desc())
-    if department:
-        q = q.filter(LectureSchedule.department == department)
-    rows = q.all()
-    return [
-        {
-            "id": r.id,
-            "teacher_email": r.teacher_email,
-            "teacher_name": r.teacher_name,
-            "department": r.department,
-            "subject": r.subject,
-            "course_class": r.course_class,
-            "time_slot": f"{r.start_time} – {r.end_time} IST",
-            "room_no": r.room_no,
-            "meeting_link": r.meeting_link,
-            "doubt_count": db.query(LectureDoubt).filter(LectureDoubt.lecture_id == r.id).count(),
-        }
-        for r in rows
-    ]
+def list_lectures(department: str | None = None, db: Session = Depends(get_db)):
+    q = db.query(LiveLecture).filter(LiveLecture.is_active == True)  # noqa: E712
+    if department and department.strip():
+        q = q.filter(LiveLecture.department.ilike(department.strip()))
+    lectures = q.order_by(LiveLecture.id.desc()).all()
+    result = []
+    for l in lectures:
+        doubt_count = db.query(LectureDoubt).filter(LectureDoubt.lecture_id == l.id).count()
+        result.append({
+            "id": l.id,
+            "subject": l.subject,
+            "department": l.department,
+            "course_class": l.course_class,
+            "teacher_name": l.teacher_name,
+            "time_slot": l.time_slot,
+            "room_no": l.room_no,
+            "meeting_link": l.meeting_link,
+            "doubt_count": doubt_count,
+        })
+    return result
 
 
 @app.get("/api/lectures/{lecture_id}/doubts")
-def list_lecture_doubts(lecture_id: int, student_roll: Optional[str] = None, db: Session = Depends(get_db)):
-    lec = db.query(LectureSchedule).filter(LectureSchedule.id == lecture_id).first()
-    if not lec:
+def get_lecture_doubts(lecture_id: int, student_roll: str | None = None, db: Session = Depends(get_db)):
+    lecture = db.query(LiveLecture).filter(LiveLecture.id == lecture_id).first()
+    if not lecture:
         raise HTTPException(status_code=404, detail="Lecture not found")
     q = db.query(LectureDoubt).filter(LectureDoubt.lecture_id == lecture_id)
-    if student_roll:
-        q = q.filter(LectureDoubt.student_roll == student_roll.strip().upper())
-    doubts = q.order_by(LectureDoubt.id.asc()).all()
+    if student_roll and student_roll.strip():
+        q = q.filter(LectureDoubt.student_roll.ilike(student_roll.strip()))
+    doubts = q.order_by(LectureDoubt.id.desc()).all()
     return {
-        "lecture": {
-            "id": lec.id,
-            "subject": lec.subject,
-            "teacher_name": lec.teacher_name,
-            "course_class": lec.course_class,
-            "meeting_link": lec.meeting_link,
-        },
+        "lecture": {"id": lecture.id, "subject": lecture.subject, "course_class": lecture.course_class},
         "doubts": [
             {
                 "id": d.id,
-                "student_roll": d.student_roll,
-                "student_name": d.student_name,
-                "student_class": d.student_class,
                 "topic_name": d.topic_name,
+                "student_name": d.student_name,
+                "student_roll": d.student_roll,
                 "question": d.question,
                 "teacher_reply": d.teacher_reply,
                 "replied_by": d.replied_by,
                 "status": d.status,
-                "created_at": d.created_at,
             }
             for d in doubts
         ],
@@ -493,418 +431,643 @@ def list_lecture_doubts(lecture_id: int, student_roll: Optional[str] = None, db:
 
 
 @app.post("/api/lectures/{lecture_id}/doubts")
-def post_student_doubt(lecture_id: int, payload: DoubtCreate, db: Session = Depends(get_db)):
-    lec = db.query(LectureSchedule).filter(LectureSchedule.id == lecture_id).first()
-    if not lec:
+def create_lecture_doubt(lecture_id: int, payload: DoubtCreate, db: Session = Depends(get_db)):
+    lecture = db.query(LiveLecture).filter(LiveLecture.id == lecture_id).first()
+    if not lecture:
         raise HTTPException(status_code=404, detail="Lecture not found")
-
-    guard = inspect_and_sanitize_input(payload.question)
-    if not guard.allowed:
-        raise HTTPException(status_code=400, detail=guard.block_reason)
-
     doubt = LectureDoubt(
         lecture_id=lecture_id,
-        student_roll=payload.student_roll.strip().upper(),
+        student_roll=payload.student_roll.strip(),
         student_name=payload.student_name.strip(),
         student_class=payload.student_class.strip(),
         topic_name=payload.topic_name.strip(),
-        question=guard.sanitized_text,
-        status="Open",
+        question=payload.question.strip(),
     )
     db.add(doubt)
     db.commit()
     db.refresh(doubt)
-    return {"status": "posted", "id": doubt.id}
+    return {"id": doubt.id, "status": "Open"}
 
 
 @app.get("/api/events")
-def list_event_photos(db: Session = Depends(get_db)):
+def list_events(db: Session = Depends(get_db)):
     rows = db.query(CampusEventPhoto).order_by(CampusEventPhoto.id.desc()).all()
     return [
         {
-            "id": e.id,
-            "tag": e.tag,
-            "title": e.title,
-            "description": e.description,
-            "image_url": e.image_url,
-            "featured_in_hero": e.featured_in_hero,
-        }
-        for e in rows
-    ]
-
-
-@app.get("/api/calendar")
-def list_calendar(db: Session = Depends(get_db)):
-    return [
-        {"id": e.id, "event_date": e.event_date, "title": e.title, "event_type": e.event_type, "details": e.details}
-        for e in db.query(AcademicCalendarEvent).order_by(AcademicCalendarEvent.id.desc()).all()
-    ]
-
-
-@app.get("/api/notices")
-def list_notices(db: Session = Depends(get_db)):
-    return [
-        {
-            "id": n.id,
-            "title": n.title,
-            "category": n.category,
-            "description": n.description,
-            "badge": n.badge,
-            "posted_by": n.posted_by,
-            "created_at": n.created_at.strftime("%d %b %Y"),
-        }
-        for n in db.query(Notice).order_by(Notice.created_at.desc()).all()
-    ]
-
-
-@app.get("/api/materials")
-def list_study_materials(department: Optional[str] = None, db: Session = Depends(get_db)):
-    q = db.query(StudyMaterial).order_by(StudyMaterial.created_at.desc())
-    if department:
-        q = q.filter(StudyMaterial.department == department)
-    return [
-        {
-            "id": m.id,
-            "title": m.title,
-            "department": m.department,
-            "course_year": m.course_year,
-            "subject": m.subject,
-            "resource_link": m.resource_link,
-            "notes_summary": m.notes_summary,
-            "faculty_name": m.faculty_name,
-        }
-        for m in q.all()
-    ]
-
-
-@app.post("/api/inquiries")
-def submit_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
-    entry = AdmissionInquiry(
-        full_name=payload.full_name,
-        email=payload.email,
-        phone=_normalize_indian_mobile(payload.phone),
-        department=payload.department,
-        dept_code=payload.dept_code,
-        class_year=payload.class_year,
-        program=payload.program,
-        previous_percentage=payload.previous_percentage,
-        message=payload.message,
-    )
-    db.add(entry)
-    db.commit()
-    db.refresh(entry)
-    return {
-        "status": "success",
-        "application_ref": f"BGC-2026-{entry.id:04d}",
-        "message": "Admission application submitted! Track status or wait for Office Admin approval to receive your Class Roll Number.",
-    }
-
-
-@app.get("/api/staff/students")
-def staff_list_admitted_students(user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
-    q = db.query(AdmissionInquiry).filter(AdmissionInquiry.status == "Admitted")
-    if user["role"] != "admin":
-        q = q.filter(AdmissionInquiry.department == user["department"])
-    rows = q.order_by(AdmissionInquiry.roll_number.asc()).all()
-    return {
-        "total_students": len(rows),
-        "department": "All Departments" if user["role"] == "admin" else user["department"],
-        "students": [
-            {
-                "id": r.id,
-                "roll_number": r.roll_number,
-                "full_name": r.full_name,
-                "department": r.department,
-                "class_year": r.class_year,
-                "program": r.program,
-                "phone": r.phone,
-            }
-            for r in rows
-        ],
-    }
-
-
-@app.get("/api/staff/doubts")
-def staff_list_my_doubts(user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
-    lecs = db.query(LectureSchedule).all()
-    my_lec_ids = {
-        l.id for l in lecs if user["role"] == "admin" or l.teacher_email == user["email"] or l.department == user["department"]
-    }
-    lec_map = {l.id: l for l in lecs}
-    rows = db.query(LectureDoubt).filter(LectureDoubt.lecture_id.in_(my_lec_ids)).order_by(LectureDoubt.id.desc()).all()
-    return [
-        {
-            "id": d.id,
-            "lecture_id": d.lecture_id,
-            "subject": lec_map[d.lecture_id].subject if d.lecture_id in lec_map else "General",
-            "student_name": d.student_name,
-            "student_class": d.student_class,
-            "topic_name": d.topic_name,
-            "question": d.question,
-            "teacher_reply": d.teacher_reply,
-            "replied_by": d.replied_by,
-            "status": d.status,
-        }
-        for d in rows
-    ]
-
-
-@app.post("/api/staff/doubts/{doubt_id}/reply")
-def staff_reply_doubt(
-    doubt_id: int, payload: DoubtReplyCreate, user: dict = Depends(get_current_staff), db: Session = Depends(get_db)
-):
-    doubt = db.query(LectureDoubt).filter(LectureDoubt.id == doubt_id).first()
-    if not doubt:
-        raise HTTPException(status_code=404, detail="Doubt not found")
-    doubt.teacher_reply = payload.teacher_reply.strip()
-    doubt.replied_by = user["name"]
-    doubt.status = "Resolved"
-    db.commit()
-    return {"status": "resolved", "id": doubt.id}
-
-
-@app.post("/api/staff/lectures")
-def staff_create_lecture(payload: LectureCreate, user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
-    lec = LectureSchedule(
-        teacher_email=user["email"],
-        teacher_name=user["name"],
-        department=user["department"],
-        subject=payload.subject,
-        course_class=payload.course_class,
-        day_of_week=payload.day_of_week,
-        start_time=payload.start_time,
-        end_time=payload.end_time,
-        room_no=payload.room_no,
-        meeting_link=(payload.meeting_link or "https://meet.google.com/new").strip(),
-    )
-    db.add(lec)
-    db.commit()
-    db.refresh(lec)
-    return {"status": "created", "id": lec.id}
-
-
-@app.delete("/api/staff/lectures/{lecture_id}")
-def staff_delete_lecture(lecture_id: int, user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
-    item = db.query(LectureSchedule).filter(LectureSchedule.id == lecture_id).first()
-    if not item:
-        raise HTTPException(status_code=404, detail="Lecture not found")
-    if user["role"] != "admin" and item.teacher_email != user["email"]:
-        raise HTTPException(status_code=403, detail="Unauthorized")
-    db.delete(item)
-    db.commit()
-    return {"status": "deleted"}
-
-
-@app.post("/api/staff/notices")
-def staff_create_notice(payload: NoticeCreate, user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
-    notice = Notice(
-        title=payload.title,
-        category=payload.category,
-        description=payload.description,
-        badge=payload.badge or "NEW",
-        posted_by=user["name"],
-    )
-    db.add(notice)
-    db.commit()
-    return {"status": "created", "id": notice.id}
-
-
-@app.post("/api/staff/materials")
-def staff_upload_material(payload: MaterialCreate, user: dict = Depends(get_current_staff), db: Session = Depends(get_db)):
-    mat = StudyMaterial(
-        title=payload.title,
-        department=payload.department,
-        course_year=payload.course_year,
-        subject=payload.subject,
-        resource_link=payload.resource_link,
-        notes_summary=payload.notes_summary,
-        faculty_name=user["name"],
-    )
-    db.add(mat)
-    db.commit()
-    return {"status": "created", "id": mat.id}
-
-
-@app.post("/api/admin/events/url")
-def admin_add_event_photo_url(payload: EventPhotoUrlCreate, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    ev = CampusEventPhoto(
-        tag=payload.tag,
-        title=payload.title,
-        description=payload.description,
-        image_url=payload.image_url,
-        featured_in_hero=payload.featured_in_hero,
-    )
-    db.add(ev)
-    db.commit()
-    return {"status": "created", "id": ev.id}
-
-
-@app.post("/api/admin/events/upload")
-async def admin_upload_event_photo_file(
-    tag: str = Form(...),
-    title: str = Form(...),
-    description: str = Form(...),
-    featured_in_hero: bool = Form(True),
-    file: UploadFile = File(...),
-    _: dict = Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    ext = os.path.splitext(file.filename or "event.jpg")[1] or ".jpg"
-    safe_name = f"event_{int(time.time())}{ext}"
-    upload_dir = Path(__file__).resolve().parent.parent / "frontend" / "uploads"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    dest = upload_dir / safe_name
-    content = await file.read()
-    dest.write_bytes(content)
-
-    ev = CampusEventPhoto(
-        tag=tag,
-        title=title,
-        description=description,
-        image_url=f"/uploads/{safe_name}",
-        featured_in_hero=featured_in_hero,
-    )
-    db.add(ev)
-    db.commit()
-    return {"status": "uploaded", "image_url": ev.image_url}
-
-
-@app.post("/api/admin/calendar")
-def admin_add_calendar_event(payload: CalendarEventCreate, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    ev = AcademicCalendarEvent(
-        event_date=payload.event_date,
-        title=payload.title,
-        event_type=payload.event_type,
-        details=payload.details,
-    )
-    db.add(ev)
-    db.commit()
-    return {"status": "created", "id": ev.id}
-
-
-@app.get("/api/admin/inquiries")
-def admin_list_inquiries(_: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    rows = db.query(AdmissionInquiry).order_by(AdmissionInquiry.id.desc()).all()
-    return [
-        {
             "id": r.id,
-            "ref": f"BGC-2026-{r.id:04d}",
-            "full_name": r.full_name,
-            "phone": r.phone,
-            "department": r.department,
-            "class_year": r.class_year,
-            "program": r.program,
-            "previous_percentage": r.previous_percentage,
-            "status": r.status,
-            "roll_number": r.roll_number,
+            "title": r.title,
+            "tag": r.tag,
+            "description": r.description,
+            "image_url": r.image_url,
+            "featured_in_hero": r.featured_in_hero,
         }
         for r in rows
     ]
 
 
-@app.patch("/api/admin/inquiries/{inquiry_id}")
-def admin_update_inquiry_status(
-    inquiry_id: int, payload: InquiryStatusUpdate, _: dict = Depends(require_admin), db: Session = Depends(get_db)
-):
-    row = db.query(AdmissionInquiry).filter(AdmissionInquiry.id == inquiry_id).first()
-    if not row:
-        raise HTTPException(status_code=404, detail="Inquiry not found")
-    row.status = payload.status
-    if payload.status == "Admitted" and not row.roll_number:
-        admitted_count = db.query(AdmissionInquiry).filter(AdmissionInquiry.roll_number.isnot(None)).count()
-        row.roll_number = f"BGC-{row.dept_code}-{row.class_year}-2026-{admitted_count + 1:02d}"
+@app.get("/api/calendar")
+def list_calendar(db: Session = Depends(get_db)):
+    rows = db.query(AcademicCalendarEvent).order_by(AcademicCalendarEvent.id.desc()).all()
+    return [
+        {
+            "id": r.id,
+            "event_date": r.event_date,
+            "title": r.title,
+            "event_type": r.event_type,
+            "details": r.details,
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/notices")
+def list_notices(category: str | None = None, db: Session = Depends(get_db)):
+    q = db.query(CampusNotice)
+    if category and category.strip() and category.strip().upper() != "ALL":
+        q = q.filter(CampusNotice.category.ilike(category.strip()))
+    rows = q.order_by(CampusNotice.id.desc()).all()
+    return [
+        {
+            "id": r.id,
+            "title": r.title,
+            "category": r.category,
+            "description": r.description,
+            "file_url": r.file_url,
+            "badge": r.badge,
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/materials")
+def list_materials(department: str | None = None, db: Session = Depends(get_db)):
+    q = db.query(StudyMaterial)
+    if department and department.strip():
+        q = q.filter(StudyMaterial.department.ilike(department.strip()))
+    rows = q.order_by(StudyMaterial.id.desc()).all()
+    return [
+        {
+            "id": r.id,
+            "title": r.title,
+            "department": r.department,
+            "course_year": r.course_year,
+            "subject": r.subject,
+            "resource_link": r.resource_link,
+            "notes_summary": r.notes_summary,
+            "uploaded_by": r.uploaded_by,
+        }
+        for r in rows
+    ]
+
+
+@app.post("/api/inquiries")
+def create_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
+    seq = db.query(AdmissionInquiry).count() + 1
+    ref_code = f"BGC-2026-{seq:04d}"
+    row = AdmissionInquiry(
+        ref_code=ref_code,
+        full_name=payload.full_name.strip(),
+        phone=payload.phone.strip(),
+        department=payload.department.strip(),
+        dept_code=(payload.dept_code or "GEN").strip().upper(),
+        class_year=(payload.class_year or "FY").strip().upper(),
+        program=payload.program.strip(),
+        previous_percentage=(payload.previous_percentage or "").strip(),
+        message=(payload.message or "").strip(),
+        status="Pending Review",
+    )
+    db.add(row)
     db.commit()
-    return {"status": "updated", "new_status": row.status, "roll_number": row.roll_number}
+    db.refresh(row)
+    return {"id": row.id, "application_ref": row.ref_code, "status": row.status}
 
 
-@app.delete("/api/admin/notices/{notice_id}")
-def admin_delete_notice(notice_id: int, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    row = db.query(Notice).filter(Notice.id == notice_id).first()
-    if row:
-        db.delete(row)
-        db.commit()
-    return {"status": "deleted"}
+@app.get("/api/admissions/track")
+def track_admission(q: str = Query(..., min_length=2), db: Session = Depends(get_db)):
+    term = q.strip()
+    row = (
+        db.query(AdmissionInquiry)
+        .filter((AdmissionInquiry.ref_code.ilike(term)) | (AdmissionInquiry.phone == term) | (AdmissionInquiry.roll_number.ilike(term)))
+        .order_by(AdmissionInquiry.id.desc())
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="No admission record found for this Reference ID or Mobile")
+    return {
+        "ref_id": row.ref_code,
+        "full_name": row.full_name,
+        "program": row.program,
+        "class_year": row.class_year,
+        "status": row.status,
+        "roll_number": row.roll_number,
+        "admin_remark": row.admin_remark,
+    }
+
+
+@app.post("/api/chat")
+async def chat_endpoint(payload: ChatRequest, db: Session = Depends(get_db)):
+    return await generate_campus_reply(payload.message, db, payload.history)
+
+
+# ==================== STUDENT ACADEMIC ENDPOINTS ====================
+
+@app.get("/api/student/academics")
+def get_student_academics(roll_id: str = Query(..., min_length=3), db: Session = Depends(get_db)):
+    roll = roll_id.strip()
+    student = db.query(AdmissionInquiry).filter(AdmissionInquiry.roll_number.ilike(roll)).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    att_rows = db.query(AttendanceRecord).filter(AttendanceRecord.student_roll.ilike(roll)).all()
+    present_cnt = sum(1 for a in att_rows if a.status.lower() == "present")
+    total_cnt = len(att_rows)
+    att_pct = round((present_cnt / total_cnt) * 100, 1) if total_cnt > 0 else 0.0
+
+    marks_rows = db.query(StudentMark).filter(StudentMark.student_roll.ilike(roll)).all()
+    assign_rows = (
+        db.query(AssignmentItem)
+        .filter(AssignmentItem.department.ilike(student.department))
+        .order_by(AssignmentItem.id.desc())
+        .all()
+    )
+
+    return {
+        "student": {
+            "name": student.full_name,
+            "roll_id": student.roll_number,
+            "department": student.department,
+            "class_year": student.class_year,
+            "program": student.program,
+            "status": student.status,
+        },
+        "attendance": {
+            "present": present_cnt,
+            "total": total_cnt,
+            "percentage": att_pct,
+            "records": [
+                {
+                    "date": a.attendance_date,
+                    "subject": a.subject,
+                    "course_class": a.course_class,
+                    "status": a.status,
+                }
+                for a in att_rows
+            ],
+        },
+        "marks": [
+            {
+                "id": m.id,
+                "subject": m.subject,
+                "exam_type": m.exam_type,
+                "marks_obtained": m.marks_obtained,
+                "max_marks": m.max_marks,
+                "graded_by": m.graded_by,
+            }
+            for m in marks_rows
+        ],
+        "assignments": [
+            {
+                "id": w.id,
+                "title": w.title,
+                "subject": w.subject,
+                "course_class": w.course_class,
+                "due_date": w.due_date,
+                "description": w.description,
+                "created_by": w.created_by,
+            }
+            for w in assign_rows
+        ],
+    }
+
+
+# ==================== STAFF & ADMIN ENDPOINTS ====================
+
+@app.get("/api/staff/students")
+def staff_list_students(user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    q = db.query(AdmissionInquiry).filter(AdmissionInquiry.status == "Admitted")
+    if user.role != "admin":
+        q = q.filter(AdmissionInquiry.department.ilike(user.department))
+    students = q.order_by(AdmissionInquiry.id.desc()).all()
+    return {
+        "total_students": len(students),
+        "students": [
+            {
+                "id": s.id,
+                "full_name": s.full_name,
+                "roll_number": s.roll_number,
+                "phone": s.phone,
+                "department": s.department,
+                "class_year": s.class_year,
+                "program": s.program,
+            }
+            for s in students
+        ],
+    }
+
+
+@app.post("/api/staff/lectures")
+def staff_create_lecture(payload: LectureCreate, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    dept = payload.department.strip() if (payload.department and user.role == "admin") else user.department
+    slot = _format_slot(payload.start_time, payload.end_time, payload.time_slot)
+    lec = LiveLecture(
+        subject=payload.subject.strip(),
+        department=dept,
+        course_class=payload.course_class.strip(),
+        teacher_name=user.full_name,
+        teacher_email=user.email,
+        time_slot=slot,
+        room_no=(payload.room_no or "Google Meet Live").strip(),
+        meeting_link=payload.meeting_link.strip(),
+    )
+    db.add(lec)
+    db.commit()
+    db.refresh(lec)
+    return {"id": lec.id, "status": "published"}
+
+
+@app.delete("/api/staff/lectures/{lecture_id}")
+def staff_delete_lecture(lecture_id: int, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    lec = db.query(LiveLecture).filter(LiveLecture.id == lecture_id).first()
+    if not lec:
+        raise HTTPException(status_code=404, detail="Lecture not found")
+    if user.role != "admin" and lec.department.lower() != user.department.lower():
+        raise HTTPException(status_code=403, detail="Cannot delete lecture from another department")
+    db.delete(lec)
+    db.commit()
+    return {"deleted": True}
+
+
+@app.post("/api/staff/materials")
+def staff_create_material(payload: MaterialCreate, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    dept = payload.department.strip() if (payload.department and user.role == "admin") else user.department
+    mat = StudyMaterial(
+        title=payload.title.strip(),
+        department=dept,
+        course_year=payload.course_year.strip(),
+        subject=payload.subject.strip(),
+        resource_link=payload.resource_link.strip(),
+        notes_summary=(payload.notes_summary or "").strip(),
+        uploaded_by=user.full_name,
+    )
+    db.add(mat)
+    db.commit()
+    db.refresh(mat)
+    return {"id": mat.id, "status": "published"}
+
+
+@app.post("/api/staff/materials/upload")
+async def staff_upload_material_file(
+    title: str = Form(...),
+    course_year: str = Form(...),
+    subject: str = Form(...),
+    notes_summary: str = Form(""),
+    file: UploadFile = File(...),
+    user: StaffUser = Depends(get_current_staff),
+    db: Session = Depends(get_db),
+):
+    ext = os.path.splitext(file.filename or "notes.pdf")[1] or ".pdf"
+    safe_name = f"notes_{uuid.uuid4().hex[:10]}{ext}"
+    out_path = os.path.join("frontend/uploads", safe_name)
+    content = await file.read()
+    with open(out_path, "wb") as f:
+        f.write(content)
+
+    mat = StudyMaterial(
+        title=title.strip(),
+        department=user.department,
+        course_year=course_year.strip(),
+        subject=subject.strip(),
+        resource_link=f"/uploads/{safe_name}",
+        notes_summary=notes_summary.strip() or f"Uploaded file: {file.filename}",
+        uploaded_by=user.full_name,
+    )
+    db.add(mat)
+    db.commit()
+    db.refresh(mat)
+    return {"id": mat.id, "resource_link": mat.resource_link}
+
+
+@app.get("/api/staff/doubts")
+def staff_list_doubts(user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    lectures = db.query(LiveLecture).all()
+    lec_map = {l.id: l for l in lectures}
+    doubts = db.query(LectureDoubt).order_by(LectureDoubt.id.desc()).all()
+    items = []
+    for d in doubts:
+        lec = lec_map.get(d.lecture_id)
+        dept = lec.department if lec else ""
+        if user.role != "admin" and dept.lower() != user.department.lower():
+            continue
+        items.append({
+            "id": d.id,
+            "subject": lec.subject if lec else "General",
+            "topic_name": d.topic_name,
+            "student_name": d.student_name,
+            "student_roll": d.student_roll,
+            "question": d.question,
+            "teacher_reply": d.teacher_reply,
+            "status": d.status,
+        })
+    return items
+
+
+@app.post("/api/staff/doubts/{doubt_id}/reply")
+def staff_reply_doubt(doubt_id: int, payload: DoubtReply, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    doubt = db.query(LectureDoubt).filter(LectureDoubt.id == doubt_id).first()
+    if not doubt:
+        raise HTTPException(status_code=404, detail="Doubt not found")
+    doubt.teacher_reply = payload.teacher_reply.strip()
+    doubt.replied_by = user.full_name
+    doubt.status = "Resolved"
+    db.commit()
+    return {"id": doubt.id, "status": "Resolved"}
+
+
+@app.post("/api/staff/attendance")
+def staff_mark_attendance(payload: AttendanceCreate, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    rec = AttendanceRecord(
+        student_roll=payload.student_roll.strip(),
+        student_name=payload.student_name.strip(),
+        department=user.department,
+        course_class=payload.course_class.strip(),
+        subject=payload.subject.strip(),
+        attendance_date=payload.attendance_date.strip(),
+        status=payload.status.strip(),
+        marked_by=user.full_name,
+    )
+    db.add(rec)
+    db.commit()
+    db.refresh(rec)
+    return {"id": rec.id, "status": rec.status}
+
+
+@app.post("/api/staff/marks")
+def staff_add_marks(payload: MarkCreate, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    mark = StudentMark(
+        student_roll=payload.student_roll.strip(),
+        student_name=payload.student_name.strip(),
+        department=user.department,
+        course_class=payload.course_class.strip(),
+        subject=payload.subject.strip(),
+        exam_type=payload.exam_type.strip(),
+        marks_obtained=payload.marks_obtained,
+        max_marks=payload.max_marks,
+        graded_by=user.full_name,
+    )
+    db.add(mark)
+    db.commit()
+    db.refresh(mark)
+    return {"id": mark.id}
+
+
+@app.post("/api/staff/assignments")
+def staff_create_assignment(payload: AssignmentCreate, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    item = AssignmentItem(
+        title=payload.title.strip(),
+        department=user.department,
+        course_class=payload.course_class.strip(),
+        subject=payload.subject.strip(),
+        due_date=payload.due_date.strip(),
+        description=(payload.description or "").strip(),
+        created_by=user.full_name,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return {"id": item.id}
+
+
+@app.post("/api/staff/notices")
+def staff_create_notice(payload: NoticeCreate, user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    row = CampusNotice(
+        title=payload.title.strip(),
+        category=payload.category.strip(),
+        description=payload.description.strip(),
+        file_url=(payload.file_url or "").strip(),
+        badge=payload.badge.strip() or "NEW",
+        posted_by=user.full_name,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "status": "published"}
+
+
+# ==================== ADMIN ENDPOINTS ====================
+
+@app.get("/api/admin/overview")
+def admin_overview(user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    total_admitted = db.query(AdmissionInquiry).filter(AdmissionInquiry.status == "Admitted").count()
+    pending_inquiries = db.query(AdmissionInquiry).filter(AdmissionInquiry.status != "Admitted", AdmissionInquiry.status != "Rejected").count()
+    total_staff = db.query(StaffUser).filter(StaffUser.is_active == True).count()  # noqa: E712
+    open_doubts = db.query(LectureDoubt).filter(LectureDoubt.status != "Resolved").count()
+    return {
+        "total_admitted_students": total_admitted,
+        "pending_admissions": pending_inquiries,
+        "active_staff": total_staff,
+        "open_doubts": open_doubts,
+    }
 
 
 @app.get("/api/admin/staff")
-def admin_list_staff(_: dict = Depends(require_admin), db: Session = Depends(get_db)):
+def admin_list_staff(user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.query(StaffUser).order_by(StaffUser.id.asc()).all()
     return [
-        {"id": u.id, "full_name": u.full_name, "email": u.email, "phone": u.phone, "role": u.role, "department": u.department}
-        for u in db.query(StaffUser).order_by(StaffUser.id.asc()).all()
+        {
+            "id": u.id,
+            "full_name": u.full_name,
+            "email": u.email,
+            "phone": u.phone,
+            "role": u.role,
+            "department": u.department,
+            "is_active": u.is_active,
+        }
+        for u in rows
     ]
 
 
 @app.post("/api/admin/staff")
-def admin_create_staff(payload: StaffCreateRequest, _: dict = Depends(require_admin), db: Session = Depends(get_db)):
-    email_clean = payload.email.strip().lower()
-    if db.query(StaffUser).filter(StaffUser.email == email_clean).first():
-        raise HTTPException(status_code=400, detail="Email already exists")
-    user = StaffUser(
-        full_name=payload.full_name,
-        email=email_clean,
-        phone=_normalize_indian_mobile(payload.phone),
+def admin_create_staff(payload: StaffCreate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    existing = db.query(StaffUser).filter(StaffUser.email.ilike(payload.email.strip())).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    staff = StaffUser(
+        full_name=payload.full_name.strip(),
+        email=payload.email.strip().lower(),
+        phone=payload.phone.strip(),
         password_hash=hash_password(payload.password),
-        role=payload.role,
-        department=payload.department,
+        role=payload.role.strip().lower(),
+        department=payload.department.strip(),
     )
-    db.add(user)
+    db.add(staff)
     db.commit()
-    return {"status": "created", "id": user.id}
+    db.refresh(staff)
+    return {"id": staff.id, "email": staff.email}
 
 
 @app.patch("/api/admin/staff/{staff_id}/password")
-def admin_set_staff_password(
-    staff_id: int,
-    payload: AdminPasswordResetRequest,
-    _: dict = Depends(require_admin),
+def admin_set_staff_password(staff_id: int, payload: StaffPasswordUpdate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    staff = db.query(StaffUser).filter(StaffUser.id == staff_id).first()
+    if not staff:
+        raise HTTPException(status_code=404, detail="Staff user not found")
+    staff.password_hash = hash_password(payload.new_password.strip())
+    db.commit()
+    return {"updated": True}
+
+
+@app.delete("/api/admin/staff/{staff_id}")
+def admin_delete_staff(staff_id: int, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    if staff_id == user.id:
+        raise HTTPException(status_code=400, detail="Cannot delete your own active admin account")
+    staff = db.query(StaffUser).filter(StaffUser.id == staff_id).first()
+    if not staff:
+        raise HTTPException(status_code=404, detail="Staff user not found")
+    db.delete(staff)
+    db.commit()
+    return {"deleted": True}
+
+
+@app.get("/api/admin/inquiries")
+def admin_list_inquiries(user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.query(AdmissionInquiry).order_by(AdmissionInquiry.id.desc()).all()
+    return [
+        {
+            "id": r.id,
+            "ref": r.ref_code,
+            "full_name": r.full_name,
+            "phone": r.phone,
+            "department": r.department,
+            "class_year": r.class_year,
+            "program": r.program,
+            "status": r.status,
+            "roll_number": r.roll_number,
+            "admin_remark": r.admin_remark,
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/admin/inquiries/export.csv")
+def admin_export_inquiries_csv(user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    rows = db.query(AdmissionInquiry).order_by(AdmissionInquiry.id.asc()).all()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Ref Code", "Full Name", "Phone", "Department", "Class Year", "Program", "Status", "Roll Number", "Remark"])
+    for r in rows:
+        writer.writerow([r.ref_code, r.full_name, r.phone, r.department, r.class_year, r.program, r.status, r.roll_number or "", r.admin_remark or ""])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=bgc_admissions_students.csv"},
+    )
+
+
+@app.patch("/api/admin/inquiries/{inquiry_id}")
+def admin_update_inquiry(inquiry_id: int, payload: InquiryStatusUpdate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    row = db.query(AdmissionInquiry).filter(AdmissionInquiry.id == inquiry_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Inquiry not found")
+
+    if payload.class_year and payload.class_year.strip():
+        row.class_year = payload.class_year.strip().upper()
+    if payload.admin_remark is not None:
+        row.admin_remark = payload.admin_remark.strip()
+
+    row.status = payload.status.strip()
+    if row.status == "Admitted" and not row.roll_number:
+        row.roll_number = f"BGC-{row.dept_code}-{row.class_year}-2026-{row.id:02d}"
+
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "status": row.status, "roll_number": row.roll_number}
+
+
+@app.delete("/api/admin/notices/{notice_id}")
+def admin_delete_notice(notice_id: int, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    row = db.query(CampusNotice).filter(CampusNotice.id == notice_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Notice not found")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True}
+
+
+@app.post("/api/admin/calendar")
+def admin_create_calendar(payload: CalendarCreate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    row = AcademicCalendarEvent(
+        event_date=payload.event_date.strip(),
+        title=payload.title.strip(),
+        event_type=payload.event_type.strip(),
+        details=(payload.details or "").strip(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id}
+
+
+@app.delete("/api/admin/calendar/{cal_id}")
+def admin_delete_calendar(cal_id: int, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    row = db.query(AcademicCalendarEvent).filter(AcademicCalendarEvent.id == cal_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Calendar event not found")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True}
+
+
+@app.post("/api/admin/events/upload")
+async def admin_upload_event(
+    title: str = Form(...),
+    tag: str = Form("Campus Event"),
+    description: str = Form(""),
+    featured_in_hero: bool = Form(False),
+    file: UploadFile = File(...),
+    user: StaffUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    target_user = db.query(StaffUser).filter(StaffUser.id == staff_id).first()
-    if not target_user:
-        raise HTTPException(status_code=404, detail="Staff user not found")
-    target_user.password_hash = hash_password(payload.new_password)
+    ext = os.path.splitext(file.filename or "event.jpg")[1] or ".jpg"
+    safe_name = f"event_{uuid.uuid4().hex[:10]}{ext}"
+    out_path = os.path.join("frontend/uploads", safe_name)
+    with open(out_path, "wb") as f:
+        f.write(await file.read())
+
+    ev = CampusEventPhoto(
+        title=title.strip(),
+        tag=tag.strip(),
+        description=description.strip(),
+        image_url=f"/uploads/{safe_name}",
+        featured_in_hero=featured_in_hero,
+        uploaded_by=user.full_name,
+    )
+    db.add(ev)
     db.commit()
-    return {"status": "password_updated", "message": f"Password updated for {target_user.full_name}"}
+    db.refresh(ev)
+    return {"id": ev.id, "image_url": ev.image_url}
 
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-FRONTEND_DIR = BASE_DIR / "frontend" if (BASE_DIR / "frontend" / "index.html").exists() else BASE_DIR
-
-(FRONTEND_DIR / "uploads").mkdir(parents=True, exist_ok=True)
-if (FRONTEND_DIR / "css").exists():
-    app.mount("/css", StaticFiles(directory=str(FRONTEND_DIR / "css")), name="css")
-if (FRONTEND_DIR / "js").exists():
-    app.mount("/js", StaticFiles(directory=str(FRONTEND_DIR / "js")), name="js")
-if (FRONTEND_DIR / "icons").exists():
-    app.mount("/icons", StaticFiles(directory=str(FRONTEND_DIR / "icons")), name="icons")
-app.mount("/uploads", StaticFiles(directory=str(FRONTEND_DIR / "uploads")), name="uploads")
+@app.delete("/api/admin/events/{event_id}")
+def admin_delete_event(event_id: int, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    ev = db.query(CampusEventPhoto).filter(CampusEventPhoto.id == event_id).first()
+    if not ev:
+        raise HTTPException(status_code=404, detail="Event photo not found")
+    db.delete(ev)
+    db.commit()
+    return {"deleted": True}
 
 
-@app.get("/css/style.css")
-def fallback_css():
-    p = FRONTEND_DIR / "css" / "style.css"
-    return FileResponse(str(p if p.exists() else BASE_DIR / "style.css"), media_type="text/css")
-
-
-@app.get("/js/app.js")
-def fallback_js():
-    p = FRONTEND_DIR / "js" / "app.js"
-    return FileResponse(str(p if p.exists() else BASE_DIR / "app.js"), media_type="application/javascript")
-
+# ==================== STATIC FRONTEND & PWA ====================
 
 @app.get("/manifest.webmanifest")
 def serve_manifest():
-    p = FRONTEND_DIR / "manifest.webmanifest"
-    return FileResponse(str(p if p.exists() else BASE_DIR / "manifest.webmanifest"), media_type="application/manifest+json")
+    return FileResponse("manifest.webmanifest", media_type="application/manifest+json")
 
 
 @app.get("/sw.js")
-def serve_service_worker():
-    p = FRONTEND_DIR / "sw.js"
-    return FileResponse(str(p if p.exists() else BASE_DIR / "sw.js"), media_type="application/javascript")
+def serve_sw():
+    return FileResponse("frontend/sw.js", media_type="application/javascript")
 
 
-@app.get("/")
-def serve_home():
-    p = FRONTEND_DIR / "index.html"
-    return FileResponse(str(p if p.exists() else BASE_DIR / "index.html"))
+app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
