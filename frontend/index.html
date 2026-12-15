@@ -80,6 +80,9 @@
     .ai-chips-bar { padding:8px 12px; display:flex; gap:6px; flex-wrap:wrap; border-top:1px solid var(--bgc-border); background:#fff; }
     .quick-chip { background:#F4F0FA; color:var(--bgc-purple); border:none; border-radius:999px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer; }
     .ai-input-row { display:flex; gap:8px; padding:10px 12px; border-top:1px solid var(--bgc-border); background:#fff; }
+    .hero-dots { display:flex; gap:8px; align-items:center; margin-top:12px; }
+    .hero-dot { width:9px; height:9px; border-radius:999px; border:none; padding:0; background:rgba(255,255,255,0.45); cursor:pointer; transition:all .2s ease; }
+    .hero-dot.active { width:24px; background:#FDE68A; }
     footer { background:#1E1B4B; color:#E2E8F0; text-align:center; padding:22px 16px; font-size:13px; margin-top:24px; }
     body.pwa-standalone .top-strip { display:none; }
     body.pwa-standalone .main-header { position:sticky; top:0; z-index:850; padding-top:env(safe-area-inset-top); }
@@ -140,6 +143,7 @@
   <nav class="sub-nav">
     <div class="sub-nav-inner">
       <div class="nav-links">
+        <a href="#about-section">About</a>
         <a href="#lectures-section">Live Lectures &amp; Doubt Rooms</a>
         <a href="#events-gallery-section">Campus Events Gallery</a>
         <a href="#calendar-admission-section">Calendar &amp; Admission Progress</a>
@@ -149,20 +153,17 @@
     </div>
   </nav>
 
-  <section class="hero-section">
+  <section id="hero-section" class="hero-section">
     <div id="hero-bg" class="hero-bg" style="background-image:url('https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1600&q=80');"></div>
     <div class="hero-gradient"></div>
     <div class="hero-content-wrap">
       <div class="hero-story-card">
-        <div class="hero-slider-controls">
-          <button class="hero-arrow-btn" onclick="changeHeroSlide(-1)">⌃</button>
-          <button class="hero-arrow-btn" onclick="changeHeroSlide(1)">⌄</button>
-        </div>
         <div class="hero-story-body">
           <div id="hero-tag" class="hero-slide-tag">DBT Star College &amp; SPPU NEP 2020 Campus</div>
           <h1 id="hero-title">The Science and Soul of Higher Learning</h1>
           <p id="hero-desc">From DBT Star science laboratories and AI/Python bootcamps to live Google Meet lectures and private teacher doubt rooms in New Sangvi, Pune.</p>
-          <a id="hero-cta" href="#lectures-section" class="hero-story-link">JOIN LIVE LECTURES &amp; DOUBT ROOM &gt;</a>
+          <a id="hero-cta" href="#lectures-section" class="hero-story-link">VIEW CLASS TIME TABLE &gt;</a>
+          <div id="hero-dots" class="hero-dots" aria-label="Slide indicators"></div>
         </div>
       </div>
     </div>
@@ -181,11 +182,11 @@
     <div class="container">
       <div class="section-head">
         <div>
-          <div class="section-kicker">Role-Aware Department Access</div>
-          <h2 class="section-title">Department Lectures &amp; Student Doubt Chat Rooms</h2>
+          <div class="section-kicker">Class Schedule &amp; Role-Aware Access</div>
+          <h2 class="section-title">Class Lecture Time Table &amp; Doubt Rooms</h2>
         </div>
       </div>
-      <div id="student-banner" class="alert-banner alert-warn"></div>
+      <div id="student-banner" class="alert-banner alert-info"></div>
       <div id="lectures-grid" class="grid-cards"></div>
     </div>
   </section>
@@ -260,6 +261,50 @@
         <div class="panel-box">
           <h3>Faculty Study Notes &amp; Lab Manuals</h3>
           <div id="materials-list"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="about-section" class="section">
+    <div class="container">
+      <div class="section-head">
+        <div>
+          <div class="section-kicker">About Institution &amp; Portal</div>
+          <h2 class="section-title">PDEA's Baburaoji Gholap College, Sangvi, Pune</h2>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="panel-box">
+          <div class="section-kicker">Campus Overview</div>
+          <h3>Academic Vision &amp; SPPU NEP 2020 Ecosystem</h3>
+          <p style="font-size:14px;color:#475569;line-height:1.6;margin:0 0 12px;">
+            Established under the Pune District Education Association (PDEA) in New Sangvi, Pune, Baburaoji Gholap College is affiliated with Savitribai Phule Pune University (SPPU) and offers UG, PG, B.Voc, and research programs with a strong emphasis on science, commerce, arts, and computer applications.
+          </p>
+          <div class="list-item">
+            <h4>📍 Campus Location</h4>
+            <p style="font-size:13px;color:#475569;margin:0;">New Sangvi, Pune - 411027, Maharashtra • Official Website: <code>pdeabgcollege.edu.in</code></p>
+          </div>
+          <div class="list-item" style="margin-bottom:0;">
+            <h4>🎓 Key Academic Highlights</h4>
+            <p style="font-size:13px;color:#475569;margin:0;">35+ UG, PG &amp; B.Voc programs • 7 SPPU Ph.D. research centres • DBT Star science &amp; lab infrastructure • NEP 2020 aligned academic structure.</p>
+          </div>
+        </div>
+        <div class="panel-box">
+          <div class="section-kicker">Portal Capabilities</div>
+          <h3>How This Smart Campus Web App Works</h3>
+          <div class="list-item">
+            <h4>📅 Public Class Lecture Time Table</h4>
+            <p style="font-size:13px;color:#475569;margin:0;">Anyone can view class/standard lecture schedules, subjects, faculty, and timings publicly; Google Meet links and Private Doubt Rooms unlock after Student or Staff login.</p>
+          </div>
+          <div class="list-item">
+            <h4>📝 Admission Application &amp; Live Status Tracker</h4>
+            <p style="font-size:13px;color:#475569;margin:0;">Students can submit admission forms and track status across Form Submitted, Docs Verification, and Admitted &amp; Roll No. stages.</p>
+          </div>
+          <div class="list-item" style="margin-bottom:0;">
+            <h4>🤖 BG-AI Multilingual Campus Assistant</h4>
+            <p style="font-size:13px;color:#475569;margin:0;">Provides campus guidance in English, Hindi, and Marathi with automatic fallback support.</p>
+          </div>
         </div>
       </div>
     </div>
