@@ -26,7 +26,7 @@
     .section-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:22px; flex-wrap:wrap; }
     .section-kicker { font-size:11px; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:var(--bgc-purple); margin-bottom:4px; }
     .section-title { font-size:clamp(20px,2.6vw,28px); font-weight:800; color:var(--bgc-ink); margin:0; }
-    .grid-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:18px; }
+    .grid-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:18px; }
     .card, .event-card, .panel-box, .ws-card { background:var(--bgc-surface); border:1px solid var(--bgc-border); border-radius:16px; box-shadow:0 4px 18px rgba(15,23,42,0.04); transition:transform .18s ease, box-shadow .18s ease; }
     .card:hover, .event-card:hover { transform:translateY(-2px); box-shadow:0 10px 26px rgba(75,40,130,0.08); }
     .card { padding:20px; display:flex; flex-direction:column; justify-content:space-between; }
@@ -60,10 +60,14 @@
     .ws-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; }
     .ws-card { padding:16px; background:#FAFBFF; }
     .ws-card h4 { margin:0 0 10px; font-size:14.5px; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:20px; }
+    .kpi-box { background:#fff; border:1px solid var(--bgc-border); border-radius:14px; padding:14px 16px; }
+    .kpi-box strong { display:block; font-size:22px; color:var(--bgc-purple); }
+    .kpi-box span { font-size:12px; color:var(--bgc-muted); font-weight:600; }
+    .id-card-box { background:linear-gradient(135deg,#4B2882 0%,#34195E 100%); color:#fff; border-radius:16px; padding:18px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; }
     .modal-backdrop { position:fixed; inset:0; background:rgba(15,23,42,0.55); display:none; align-items:center; justify-content:center; padding:16px; z-index:999; }
     .modal-backdrop.open { display:flex; }
     .modal-card { background:#fff; border-radius:18px; width:100%; max-width:480px; max-height:90vh; overflow-y:auto; box-shadow:0 24px 60px rgba(0,0,0,0.25); }
-    .modal-card.wide { max-width:1100px; }
     .modal-header { padding:16px 20px; border-bottom:1px solid var(--bgc-border); display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:#fff; z-index:2; }
     .modal-header h3 { margin:0; font-size:17px; }
     .modal-body { padding:20px; }
@@ -105,7 +109,6 @@
       .container { padding:0 12px; }
       .two-col, .grid-cards, .ws-grid { grid-template-columns:1fr; gap:14px; }
       .panel-box, .card, .ws-card { padding:14px; border-radius:14px; }
-      .modal-card { max-height:92vh; border-radius:16px; }
       .sticky-ai-launcher { right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); padding:10px 14px; font-size:12px; }
       .ai-chat-popup { right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); width:calc(100vw - 24px); max-height:76vh; }
     }
@@ -133,7 +136,7 @@
         <button id="pwa-install-btn" type="button" class="btn btn-gold btn-sm" onclick="triggerPwaInstall()" style="display:none;margin-right:6px;">⬇ Install App</button>
         <div id="active-user-pill" style="display:none;align-items:center;gap:8px;background:rgba(255,255,255,0.16);border:1px solid rgba(253,230,138,0.45);padding:6px 12px;border-radius:999px;margin-right:6px;">
           <span id="active-user-label" style="font-size:11.5px;font-weight:700;color:#FDE68A;"></span>
-          <button type="button" onclick="openActiveRoleDashboard()" style="background:#FDE68A;color:#1E1B4B;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;font-weight:800;cursor:pointer;">My Dashboard</button>
+          <button type="button" onclick="openActiveRoleDashboard()" style="background:#FDE68A;color:#1E1B4B;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;font-weight:800;cursor:pointer;">Dashboard</button>
           <button type="button" onclick="logoutActiveSession()" style="background:#EF4444;color:#FFFFFF;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;">Logout</button>
         </div>
         <button id="main-login-btn" class="util-btn" onclick="openUnifiedLoginModal()"><span>Login</span></button>
@@ -145,16 +148,17 @@
   <nav id="public-sub-nav" class="sub-nav">
     <div class="sub-nav-inner">
       <div class="nav-links">
-        <a href="#events-gallery-section" onclick="showPublicHome()">Campus Events</a>
+        <a href="#courses-directory-section" onclick="showPublicHome()">Courses &amp; Faculty</a>
+        <a href="#events-gallery-section" onclick="showPublicHome()">Events Gallery</a>
         <a href="#calendar-admission-section" onclick="showPublicHome()">Admissions &amp; Calendar</a>
-        <a href="#notices-section" onclick="showPublicHome()">SPPU Circulars</a>
-        <a href="#about-section" onclick="showPublicHome()">About College</a>
+        <a href="#notices-section" onclick="showPublicHome()">Circulars</a>
+        <a href="#about-section" onclick="showPublicHome()">About &amp; Scholarships</a>
       </div>
       <div class="rag-pill"><span class="pulse-dot"></span><span>24/7 Campus Helpdesk</span></div>
     </div>
   </nav>
 
-  <!-- ==================== 1. CLEAN PUBLIC HOME VIEW (NO INTERNAL LECTURES/NOTES CLUTTER) ==================== -->
+  <!-- ==================== 1. CLEAN VISITOR HOME VIEW ==================== -->
   <main id="public-home-view">
     <section id="hero-section" class="hero-section">
       <div id="hero-bg" class="hero-bg" style="background-image:url('https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1600&q=80');"></div>
@@ -181,7 +185,48 @@
       </div>
     </div>
 
-    <section id="events-gallery-section" class="section">
+    <section id="courses-directory-section" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="section-kicker">Academic Programs &amp; Mentors</div>
+            <h2 class="section-title">Departments, Courses &amp; Faculty Directory</h2>
+          </div>
+        </div>
+        <div class="grid-cards">
+          <div class="card">
+            <div>
+              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Computer Science</span>
+              <h3 style="font-size:17px;margin:10px 0 6px;">B.Sc. Computer Science (BCS) &amp; M.Sc.</h3>
+              <p style="font-size:13px;color:#475569;"><strong>Lead Faculty:</strong> Prof. S. Kulkarni<br><strong>Focus:</strong> Python, AI/ML, Data Structures, Cloud &amp; Web Systems (NEP 2020).</p>
+            </div>
+          </div>
+          <div class="card">
+            <div>
+              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Commerce</span>
+              <h3 style="font-size:17px;margin:10px 0 6px;">B.Com (NEP Honours) &amp; M.Com</h3>
+              <p style="font-size:13px;color:#475569;"><strong>Lead Faculty:</strong> Prof. M. Deshpande<br><strong>Focus:</strong> Accounting, Taxation, FinTech, Banking &amp; Commerce Analytics.</p>
+            </div>
+          </div>
+          <div class="card">
+            <div>
+              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Science &amp; Research</span>
+              <h3 style="font-size:17px;margin:10px 0 6px;">B.Sc. Chemistry, Biotech &amp; Ph.D.</h3>
+              <p style="font-size:13px;color:#475569;"><strong>Facility:</strong> DBT Star Laboratories<br><strong>Focus:</strong> Analytical Chemistry, Biotechnology &amp; SPPU Research Centres.</p>
+            </div>
+          </div>
+          <div class="card">
+            <div>
+              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Arts &amp; Humanities</span>
+              <h3 style="font-size:17px;margin:10px 0 6px;">B.A. &amp; M.A. Humanities</h3>
+              <p style="font-size:13px;color:#475569;"><strong>Focus:</strong> Marathi, English, Economics, Political Science &amp; Social Sciences.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="events-gallery-section" class="section section-alt">
       <div class="container">
         <div class="section-head">
           <div>
@@ -193,7 +238,7 @@
       </div>
     </section>
 
-    <section id="calendar-admission-section" class="section section-alt">
+    <section id="calendar-admission-section" class="section">
       <div class="container">
         <div class="two-col">
           <div class="panel-box">
@@ -241,12 +286,18 @@
       </div>
     </section>
 
-    <section id="notices-section" class="section">
+    <section id="notices-section" class="section section-alt">
       <div class="container">
         <div class="section-head">
           <div>
             <div class="section-kicker">Official Announcements</div>
             <h2 class="section-title">Live SPPU Circulars &amp; Notices</h2>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-purple btn-sm" onclick="filterNotices('ALL')">All</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="filterNotices('SPPU Exam')">SPPU Exam</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="filterNotices('Admission')">Admission</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="filterNotices('Scholarship')">Scholarship</button>
           </div>
         </div>
         <div class="panel-box">
@@ -255,44 +306,36 @@
       </div>
     </section>
 
-    <section id="about-section" class="section section-alt">
+    <section id="about-section" class="section">
       <div class="container">
         <div class="section-head">
           <div>
-            <div class="section-kicker">About Institution &amp; Portal</div>
+            <div class="section-kicker">About, Scholarships &amp; Campus Info</div>
             <h2 class="section-title">PDEA's Baburaoji Gholap College, Sangvi, Pune</h2>
           </div>
         </div>
         <div class="two-col">
           <div class="panel-box">
-            <div class="section-kicker">Campus Overview</div>
-            <h3>Academic Vision &amp; SPPU NEP 2020 Ecosystem</h3>
+            <div class="section-kicker">Institution Overview</div>
+            <h3>PDEA Legacy &amp; New Sangvi Campus</h3>
             <p style="font-size:14px;color:#475569;line-height:1.6;margin:0 0 12px;">
-              Established under the Pune District Education Association (PDEA) in New Sangvi, Pune, Baburaoji Gholap College is affiliated with Savitribai Phule Pune University (SPPU) and offers UG, PG, B.Voc, and research programs across Science, Commerce, Arts, and Computer Applications.
+              Run by the Pune District Education Association (PDEA) in New Sangvi, Pune, Baburaoji Gholap College is affiliated with Savitribai Phule Pune University (SPPU) and offers UG, PG, B.Voc, and Ph.D. research programs.
             </p>
             <div class="list-item">
-              <h4>📍 Campus Address &amp; Portal</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">New Sangvi, Pune - 411027, Maharashtra • Official Website: <code>pdeabgcollege.edu.in</code></p>
-            </div>
-            <div class="list-item" style="margin-bottom:0;">
-              <h4>🎓 Key Institutional Strengths</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">35+ UG, PG &amp; B.Voc programs • 7 SPPU Ph.D. research centres • DBT Star science &amp; computer laboratories • NEP 2020 aligned academic framework.</p>
+              <h4>📍 Campus Location &amp; Office Hours</h4>
+              <p style="font-size:13px;color:#475569;margin:0;">New Sangvi, Pune - 411027, Maharashtra • Office: Mon–Sat, 10:00 AM – 5:30 PM • Website: <code>pdeabgcollege.edu.in</code></p>
             </div>
           </div>
           <div class="panel-box">
-            <div class="section-kicker">Role-Based Portal Access</div>
-            <h3>Dedicated Dashboards for Students, Faculty &amp; Admin</h3>
+            <div class="section-kicker">Scholarships &amp; Documents</div>
+            <h3>MahaDBT, EBC &amp; Admission Checklist</h3>
             <div class="list-item">
-              <h4>🎓 Student Portal (After Login)</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">Auto-filtered by Department &amp; Class/Std: personal timetable, live Google Meet call rooms, private teacher doubt rooms, and study notes.</p>
-            </div>
-            <div class="list-item">
-              <h4>👨‍🏫 Faculty Portal (After Login)</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">Department student list, Google Meet lecture scheduler, study notes uploader, and student doubts inbox.</p>
+              <h4>🎓 Eligible Schemes</h4>
+              <p style="font-size:13px;color:#475569;margin:0;">MahaDBT Post-Matric Scholarships, Rajarshi Chhatrapati Shahu Maharaj Shikshan Shulkh Shishyavrutti (EBC), and Minority/Category schemes as per rules.</p>
             </div>
             <div class="list-item" style="margin-bottom:0;">
-              <h4>🛡️ Admin Portal (After Login)</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">Admissions approval &amp; roll number generator, staff password manager, circulars, calendar, and campus gallery uploads.</p>
+              <h4>📄 Key Documents</h4>
+              <p style="font-size:13px;color:#475569;margin:0;">10th &amp; 12th Marksheets, Leaving Certificate (LC), Aadhaar with bank seeding, ABC ID, Income Certificate, and Caste/Validity (if applicable).</p>
             </div>
           </div>
         </div>
@@ -300,7 +343,7 @@
     </section>
   </main>
 
-  <!-- ==================== 2. DEDICATED LOGGED-IN ROLE PORTAL VIEW (STUDENT / FACULTY / ADMIN) ==================== -->
+  <!-- ==================== 2. DEDICATED ROLE PORTAL VIEW ==================== -->
   <section id="role-portal-view" style="display:none;">
     <div class="portal-dashboard-bar">
       <div class="container" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -315,10 +358,17 @@
       </div>
     </div>
 
-    <!-- A. STUDENT DEDICATED DASHBOARD -->
+    <!-- STUDENT DASHBOARD -->
     <div id="student-dashboard-panel" class="section" style="display:none;padding-top:26px;">
       <div class="container">
-        <div id="student-profile-card" class="alert-banner alert-info" style="margin-bottom:20px;"></div>
+        <div id="student-id-card" class="id-card-box"></div>
+
+        <div class="kpi-grid">
+          <div class="kpi-box"><strong id="stu-att-pct">0%</strong><span>Attendance (<span id="stu-att-ratio">0/0</span>)</span></div>
+          <div class="kpi-box"><strong id="stu-marks-avg">-</strong><span>Internal / Practical Avg</span></div>
+          <div class="kpi-box"><strong id="stu-assign-cnt">0</strong><span>Active Assignments</span></div>
+          <div class="kpi-box"><strong id="stu-meet-cnt">0</strong><span>Live Class Call Rooms</span></div>
+        </div>
 
         <div class="section-head" style="margin-bottom:14px;">
           <div>
@@ -328,32 +378,33 @@
           <div id="student-std-filter-bar" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
         </div>
 
-        <div id="student-timetable-box" class="panel-box" style="padding:0;overflow-x:auto;margin-bottom:22px;"></div>
+        <div id="student-timetable-box" class="panel-box" style="padding:0;overflow-x:auto;margin-bottom:20px;"></div>
+        <div id="student-call-cards" class="grid-cards" style="margin-bottom:26px;"></div>
 
-        <div id="student-call-cards" class="grid-cards" style="margin-bottom:28px;"></div>
-
-        <div class="two-col">
+        <div class="two-col" style="margin-bottom:22px;">
           <div class="panel-box">
-            <div class="section-kicker">Academic Resources</div>
-            <h3>My Department Study Notes &amp; Lab Manuals</h3>
-            <div id="student-materials-list"></div>
+            <h3>📊 My Attendance &amp; Marks</h3>
+            <div id="student-attendance-list" style="margin-bottom:14px;"></div>
+            <h4>Internal / Practical Marks</h4>
+            <div id="student-marks-list"></div>
           </div>
           <div class="panel-box">
-            <div class="section-kicker">Campus Updates</div>
-            <h3>Latest SPPU Circulars &amp; Notices</h3>
-            <div id="student-notices-list"></div>
+            <h3>📝 Assignments &amp; Study Notes</h3>
+            <div id="student-assignments-list" style="margin-bottom:14px;"></div>
+            <h4>Department Study Notes</h4>
+            <div id="student-materials-list"></div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- B. FACULTY DEDICATED DASHBOARD -->
+    <!-- FACULTY DASHBOARD -->
     <div id="faculty-dashboard-panel" class="section" style="display:none;padding-top:26px;">
       <div class="container">
         <div class="ws-grid">
           <div class="ws-card">
             <h4>🎓 My Department Students (<span id="fac-stu-count">0</span>)</h4>
-            <div id="ws-faculty-students" style="max-height:280px;overflow-y:auto;"></div>
+            <div id="ws-faculty-students" style="max-height:260px;overflow-y:auto;"></div>
           </div>
 
           <div class="ws-card">
@@ -373,41 +424,110 @@
           </div>
 
           <div class="ws-card">
-            <h4>📚 Upload Study Notes &amp; Manuals</h4>
-            <form class="form-grid" onsubmit="facultyUploadMaterial(event)">
-              <input id="mat-title" required placeholder="Notes Title (e.g., Unit 3 Python Notes) *" />
-              <input id="mat-year" required placeholder="Class / Std (e.g., SY B.Sc. CS) *" />
-              <input id="mat-subject" required placeholder="Subject *" />
+            <h4>✅ Mark Class Attendance</h4>
+            <form class="form-grid" onsubmit="facultyMarkAttendance(event)">
+              <input id="att-roll" required placeholder="Student Roll ID (e.g., BGC-BCS-SY-2026-01) *" />
+              <input id="att-name" required placeholder="Student Full Name *" />
+              <div class="form-row-2">
+                <input id="att-class" required placeholder="Class / Std *" value="SY B.Sc. Computer Science" />
+                <input id="att-date" required placeholder="Date (e.g., 16 Dec 2026) *" />
+              </div>
+              <div class="form-row-2">
+                <input id="att-subject" required placeholder="Subject *" />
+                <select id="att-status">
+                  <option value="Present">Present</option>
+                  <option value="Absent">Absent</option>
+                </select>
+              </div>
+              <button type="submit" class="btn btn-purple btn-sm">Save Attendance</button>
+            </form>
+          </div>
+
+          <div class="ws-card">
+            <h4>🏅 Enter Marks &amp; Assignment</h4>
+            <form class="form-grid" onsubmit="facultyAddMarks(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:10px;margin-bottom:10px;">
+              <div class="form-row-2">
+                <input id="mrk-roll" required placeholder="Student Roll ID *" />
+                <input id="mrk-name" required placeholder="Student Name *" />
+              </div>
+              <div class="form-row-2">
+                <input id="mrk-class" required placeholder="Class / Std *" value="SY B.Sc. Computer Science" />
+                <input id="mrk-subject" required placeholder="Subject *" />
+              </div>
+              <div class="form-row-2">
+                <input id="mrk-got" type="number" step="0.5" required placeholder="Marks Obtained *" />
+                <input id="mrk-max" type="number" step="0.5" required placeholder="Max Marks *" value="50" />
+              </div>
+              <button type="submit" class="btn btn-gold btn-sm">+ Save Marks</button>
+            </form>
+            <form class="form-grid" onsubmit="facultyCreateAssignment(event)">
+              <input id="asg-title" required placeholder="Assignment Title *" />
+              <div class="form-row-2">
+                <input id="asg-class" required placeholder="Class / Std *" value="SY B.Sc. Computer Science" />
+                <input id="asg-subject" required placeholder="Subject *" />
+              </div>
+              <input id="asg-due" required placeholder="Due Date (e.g., 30 Dec 2026) *" />
+              <button type="submit" class="btn btn-purple btn-sm">+ Publish Assignment</button>
+            </form>
+          </div>
+
+          <div class="ws-card">
+            <h4>📚 Upload Study Notes (Link or PDF)</h4>
+            <form class="form-grid" onsubmit="facultyUploadMaterial(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:10px;margin-bottom:10px;">
+              <input id="mat-title" required placeholder="Notes Title *" />
+              <div class="form-row-2">
+                <input id="mat-year" required placeholder="Class Year *" />
+                <input id="mat-subject" required placeholder="Subject *" />
+              </div>
               <input id="mat-link" value="https://www.pdeabgcollege.edu.in/" placeholder="PDF / Drive Link" />
-              <textarea id="mat-summary" rows="2" placeholder="Topic summary / important questions..."></textarea>
-              <button type="submit" class="btn btn-purple btn-sm">+ Publish Notes</button>
+              <textarea id="mat-summary" rows="2" placeholder="Summary / key topics..."></textarea>
+              <button type="submit" class="btn btn-purple btn-sm">+ Publish Notes Link</button>
+            </form>
+            <form class="form-grid" onsubmit="facultyUploadMaterialFile(event)">
+              <input name="title" required placeholder="PDF / File Notes Title *" />
+              <div class="form-row-2">
+                <input name="course_year" required placeholder="Class Year *" />
+                <input name="subject" required placeholder="Subject *" />
+              </div>
+              <input name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt" required />
+              <button type="submit" class="btn btn-gold btn-sm">⬆ Upload Notes File</button>
             </form>
           </div>
 
           <div class="ws-card">
             <h4>💬 Private Student Doubts Inbox</h4>
-            <div id="ws-doubts-inbox" style="max-height:340px;overflow-y:auto;"></div>
+            <div id="ws-doubts-inbox" style="max-height:360px;overflow-y:auto;"></div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- C. ADMIN DEDICATED DASHBOARD -->
+    <!-- ADMIN DASHBOARD -->
     <div id="admin-dashboard-panel" class="section" style="display:none;padding-top:26px;">
       <div class="container">
+        <div class="kpi-grid">
+          <div class="kpi-box"><strong id="kpi-students">0</strong><span>Total Admitted Students</span></div>
+          <div class="kpi-box"><strong id="kpi-pending">0</strong><span>Pending Admissions</span></div>
+          <div class="kpi-box"><strong id="kpi-staff">0</strong><span>Active Staff</span></div>
+          <div class="kpi-box"><strong id="kpi-doubts">0</strong><span>Open Doubts</span></div>
+        </div>
+
         <div class="ws-grid">
           <div class="ws-card">
             <h4>📊 Total Admitted Students (<span id="adm-total-stu-count">0</span>)</h4>
-            <div id="ws-admin-all-students" style="max-height:280px;overflow-y:auto;"></div>
+            <div style="margin-bottom:8px;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="downloadAdminAdmissionsCsv()">⬇ Export CSV</button>
+            </div>
+            <div id="ws-admin-all-students" style="max-height:260px;overflow-y:auto;"></div>
           </div>
 
           <div class="ws-card">
-            <h4>👨‍🏫 Staff Accounts &amp; Set Any Password</h4>
+            <h4>👨‍🏫 Staff Accounts &amp; Password Control</h4>
             <form class="form-grid" onsubmit="adminCreateStaff(event)">
-              <input id="stf-name" required placeholder="Full Name (e.g., Prof. R. Jadhav) *" />
-              <input id="stf-email" type="email" required placeholder="Email (e.g., prof.jadhav@bgc.edu.in) *" />
+              <input id="stf-name" required placeholder="Full Name *" />
+              <input id="stf-email" type="email" required placeholder="Email *" />
               <div class="form-row-2">
-                <input id="stf-phone" required placeholder="10-Digit Mobile (OTP) *" />
+                <input id="stf-phone" required placeholder="10-Digit Mobile *" />
                 <input id="stf-pass" required placeholder="Initial Password *" value="Faculty@BGC2026" />
               </div>
               <div class="form-row-2">
@@ -429,7 +549,7 @@
           </div>
 
           <div class="ws-card">
-            <h4>🎓 Add Student &amp; Approve Admissions</h4>
+            <h4>🎓 Admissions Approval, Roll No. &amp; Promotion</h4>
             <form class="form-grid" onsubmit="adminDirectEnrollStudent(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:12px;margin-bottom:10px;">
               <div class="form-row-2">
                 <input id="adm-direct-name" required placeholder="Student Full Name *" />
@@ -450,11 +570,11 @@
               </div>
               <button type="submit" class="btn btn-gold btn-sm">+ Direct Enroll &amp; Generate Roll No.</button>
             </form>
-            <div id="ws-inquiries-list" style="max-height:220px;overflow-y:auto;"></div>
+            <div id="ws-inquiries-list" style="max-height:240px;overflow-y:auto;"></div>
           </div>
 
           <div class="ws-card">
-            <h4>📢 Publish &amp; Manage Notices</h4>
+            <h4>📢 Publish &amp; Manage Circulars</h4>
             <form class="form-grid" onsubmit="adminCreateNotice(event)">
               <input id="not-title" required placeholder="Circular / Notice Title *" />
               <select id="not-cat">
@@ -470,7 +590,7 @@
           </div>
 
           <div class="ws-card">
-            <h4>📅 Add Academic Calendar Date</h4>
+            <h4>📅 Manage Academic Calendar</h4>
             <form class="form-grid" onsubmit="adminCreateCalendar(event)">
               <div class="form-row-2">
                 <input id="cal-date" required placeholder="Date (e.g., 10 Jan 2027) *" />
@@ -485,10 +605,11 @@
               <input id="cal-details" required placeholder="Venue / Instructions *" />
               <button type="submit" class="btn btn-purple btn-sm">+ Add to Calendar</button>
             </form>
+            <div id="ws-calendar-list" style="margin-top:12px;max-height:150px;overflow-y:auto;"></div>
           </div>
 
           <div class="ws-card">
-            <h4>📸 Upload Campus Event Photo</h4>
+            <h4>📸 Upload &amp; Manage Event Gallery</h4>
             <form class="form-grid" onsubmit="adminUploadEventFile(event)">
               <input name="title" required placeholder="Event Title *" />
               <input name="tag" required placeholder="Tag (e.g., Science Fest 2026) *" />
@@ -496,6 +617,7 @@
               <input name="file" type="file" accept="image/*" required />
               <button type="submit" class="btn btn-purple btn-sm">Upload Photo</button>
             </form>
+            <div id="ws-events-list" style="margin-top:12px;max-height:150px;overflow-y:auto;"></div>
           </div>
         </div>
       </div>
@@ -544,7 +666,7 @@
     </div>
   </div>
 
-  <!-- Single Unified Login & Real-Time OTP Modal (Admin + Faculty + Student) -->
+  <!-- Unified Login & Real-Time OTP Modal -->
   <div id="auth-modal" class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-header"><h3>Unified Portal Login</h3><button class="close-x" onclick="closeModal('auth-modal')">✕</button></div>
