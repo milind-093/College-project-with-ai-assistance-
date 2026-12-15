@@ -1,4 +1,4 @@
-// Production Frontend Controller (v8) - Full Admin & Faculty Controls + Student Directories + Password Setter + Idle Auto-Logout
+// Production Frontend Controller (v8) - Unified Login + Full Admin/Faculty Controls + Active User + Idle Auto-Logout
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -121,36 +121,72 @@ function changeHeroSlide(delta) {
   document.getElementById("hero-bg").style.backgroundImage = s.bg;
 }
 
-function openStudentModal() {
-  document.getElementById("student-auth-modal").classList.add("open");
+function openUnifiedLoginModal() {
+  if (authToken && currentStaff) {
+    openWorkspaceModal();
+    return;
+  }
+  document.getElementById("auth-login-view").style.display = "block";
+  document.getElementById("auth-otp-view").style.display = "none";
+  document.getElementById("auth-modal").classList.add("open");
 }
 
-function fillStudentDemo(roll, phone) {
-  document.getElementById("stu-roll-input").value = roll;
-  document.getElementById("stu-phone-input").value = phone;
+function openAuthModal(role = "faculty") {
+  selectedRole = role;
+  openUnifiedLoginModal();
 }
 
-async function verifyStudent(e) {
+function fillUnifiedDemo(type) {
+  const idEl = document.getElementById("unified-id");
+  const secEl = document.getElementById("unified-secret");
+  if (type === "student") {
+    idEl.value = "BGC-BCS-SY-2026-01";
+    secEl.value = "9850112233";
+  } else if (type === "admin") {
+    idEl.value = "admin@bgc.edu.in";
+    secEl.value = "Admin@BGC2026";
+  } else {
+    idEl.value = "faculty.cs@bgc.edu.in";
+    secEl.value = "Faculty@BGC2026";
+  }
+}
+
+async function submitUnifiedLogin(e) {
   e.preventDefault();
-  const roll_id = document.getElementById("stu-roll-input").value.trim();
-  const phone = document.getElementById("stu-phone-input").value.trim();
-  const res = await fetch("/api/student/verify", {
+  const identifier = document.getElementById("unified-id").value.trim();
+  const secret = document.getElementById("unified-secret").value.trim();
+
+  const res = await fetch("/api/unified-login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ roll_id, phone })
+    body: JSON.stringify({ identifier, secret })
   });
   const data = await res.json();
   if (!res.ok) {
-    alert(data.detail || "Verification failed");
+    alert(data.detail || "Invalid credentials");
     return;
   }
-  currentStudent = data;
-  localStorage.setItem("bgc_student", JSON.stringify(data));
+
+  closeModal("auth-modal");
   recordUserActivity();
-  renderActiveUserBanner();
-  closeModal("student-auth-modal");
-  await loadLectures();
-  await loadMaterials();
+
+  if (data.account_type === "student") {
+    currentStudent = data.student;
+    localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
+    renderActiveUserBanner();
+    await loadLectures();
+    await loadMaterials();
+    document.getElementById("lectures-section").scrollIntoView({ behavior: "smooth" });
+  } else {
+    authToken = data.access_token;
+    currentStaff = data.user;
+    localStorage.setItem("bgc_staff_token", authToken);
+    localStorage.setItem("bgc_staff_user", JSON.stringify(currentStaff));
+    renderActiveUserBanner();
+    await loadLectures();
+    await loadMaterials();
+    await openWorkspaceModal();
+  }
 }
 
 function logoutStudent() {
@@ -168,7 +204,7 @@ async function loadLectures() {
     banner.innerHTML = `<span>✓ Verified Student: <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • Showing <strong>${currentStudent.department}</strong> classes only.</span> <button class="btn btn-outline btn-sm" onclick="logoutStudent()">Logout</button>`;
   } else {
     banner.className = "alert-banner alert-warn";
-    banner.innerHTML = `<span>🔒 Only admitted students of a specific course can view its Google Meet links &amp; private Doubt Rooms.</span> <button class="btn btn-purple btn-sm" onclick="openStudentModal()">Verify Student Roll ID</button>`;
+    banner.innerHTML = `<span>🔒 Only admitted students of a specific course can view its Google Meet links &amp; private Doubt Rooms.</span> <button class="btn btn-purple btn-sm" onclick="openUnifiedLoginModal()">Verify Student Roll ID</button>`;
   }
 
   document.getElementById("lectures-grid").innerHTML = lectures.map(l => {
@@ -184,8 +220,8 @@ async function loadLectures() {
           ${allowed
             ? `<a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Google Meet</a>
                <button class="btn btn-outline btn-sm" onclick="openDoubtModal(${l.id})">💬 Doubt Room (${l.doubt_count})</button>`
-            : `<button class="btn btn-outline btn-sm" onclick="openStudentModal()">🔒 Enrolled Only</button>
-               <button class="btn btn-outline btn-sm" onclick="openStudentModal()">🔒 Doubt Room</button>`
+            : `<button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Enrolled Only</button>
+               <button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Doubt Room</button>`
           }
         </div>
       </div>`;
@@ -370,59 +406,6 @@ async function handleAiSubmit(e) {
   chatHistory.push({ role: "assistant", content: data.reply });
 }
 
-function openAuthModal(role = "faculty") {
-  if (authToken && currentStaff) {
-    openWorkspaceModal();
-    return;
-  }
-  selectLoginRole(role);
-  document.getElementById("auth-login-view").style.display = "block";
-  document.getElementById("auth-otp-view").style.display = "none";
-  document.getElementById("auth-modal").classList.add("open");
-}
-
-function selectLoginRole(role) {
-  selectedRole = role;
-  document.getElementById("role-tab-faculty").classList.toggle("active", role === "faculty");
-  document.getElementById("role-tab-admin").classList.toggle("active", role === "admin");
-}
-
-function autoFillDemo() {
-  if (selectedRole === "faculty") {
-    document.getElementById("login-email").value = "faculty.cs@bgc.edu.in";
-    document.getElementById("login-pass").value = "Faculty@BGC2026";
-  } else {
-    document.getElementById("login-email").value = "admin@bgc.edu.in";
-    document.getElementById("login-pass").value = "Admin@BGC2026";
-  }
-}
-
-async function submitStaffLogin(e) {
-  e.preventDefault();
-  const res = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: document.getElementById("login-email").value.trim(),
-      password: document.getElementById("login-pass").value,
-      expected_role: selectedRole
-    })
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    alert(data.detail || "Login failed");
-    return;
-  }
-  authToken = data.access_token;
-  currentStaff = data.user;
-  localStorage.setItem("bgc_staff_token", authToken);
-  localStorage.setItem("bgc_staff_user", JSON.stringify(currentStaff));
-  recordUserActivity();
-  renderActiveUserBanner();
-  closeModal("auth-modal");
-  openWorkspaceModal();
-}
-
 function showOtpView() {
   document.getElementById("auth-login-view").style.display = "none";
   document.getElementById("auth-otp-view").style.display = "block";
@@ -474,9 +457,6 @@ async function verifyRealOtpReset(e) {
   document.getElementById("auth-login-view").style.display = "block";
 }
 
-// =========================================================================
-// WORKSPACE DATA LOADERS & ACTIONS (FACULTY + ADMIN)
-// =========================================================================
 async function openWorkspaceModal() {
   document.getElementById("ws-title").textContent = `${currentStaff.full_name} (${currentStaff.role.toUpperCase()})`;
   document.getElementById("faculty-workspace").style.display = currentStaff.role === "faculty" ? "block" : "none";
@@ -491,7 +471,6 @@ async function openWorkspaceModal() {
 }
 
 async function refreshFacultyWorkspace() {
-  // 0. Load My Department Admitted Students Count & List
   const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
   if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
   const stuData = await stuRes.json();
@@ -502,7 +481,6 @@ async function refreshFacultyWorkspace() {
       <span style="color:#475569;">${s.class_year} (${s.program}) • 📱 ${s.phone}</span>
     </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No admitted students in your department yet.</p>";
 
-  // 1. Load My Department Lectures
   const lecRes = await fetch(`/api/lectures?department=${encodeURIComponent(currentStaff.department)}`);
   const lecs = await lecRes.json();
   document.getElementById("ws-my-lectures").innerHTML = lecs.map(l => `
@@ -511,7 +489,6 @@ async function refreshFacultyWorkspace() {
       <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="facultyDeleteLecture(${l.id})">Delete</button>
     </div>`).join("");
 
-  // 2. Load Private Student Doubts
   const res = await fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } });
   const doubts = await res.json();
   document.getElementById("ws-doubts-inbox").innerHTML = doubts.map(d => `
@@ -590,7 +567,6 @@ async function replyDoubt(id) {
 }
 
 async function refreshAdminWorkspace() {
-  // 0. Load Total Admitted Students Count & List Across College
   const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
   if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
   const stuData = await stuRes.json();
@@ -601,7 +577,6 @@ async function refreshAdminWorkspace() {
       <span style="color:#475569;">${s.department} (${s.class_year}) • 📱 ${s.phone}</span>
     </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No admitted students yet.</p>";
 
-  // 1. Load Staff (Teachers & Admins) with Direct Password Setter
   const stfRes = await fetch("/api/admin/staff", { headers: { Authorization: `Bearer ${authToken}` } });
   const staffRows = await stfRes.json();
   document.getElementById("ws-staff-list").innerHTML = staffRows.map(u => `
@@ -614,7 +589,6 @@ async function refreshAdminWorkspace() {
       </div>
     </div>`).join("");
 
-  // 2. Load Student Admissions
   const inqRes = await fetch("/api/admin/inquiries", { headers: { Authorization: `Bearer ${authToken}` } });
   const rows = await inqRes.json();
   document.getElementById("ws-inquiries-list").innerHTML = rows.map(r => `
@@ -627,7 +601,6 @@ async function refreshAdminWorkspace() {
       </select>
     </div>`).join("");
 
-  // 3. Load Notices
   const notRes = await fetch("/api/notices");
   const notices = await notRes.json();
   document.getElementById("ws-notices-list").innerHTML = notices.map(n => `
