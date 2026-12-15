@@ -41,7 +41,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College Production API v8",
-    description="Zero-Cost Production Web App & PWA with Real-Time Dual OTP, Course-Restricted Classes, Auto Roll Numbers & Event Gallery",
+    description="Zero-Cost Production Web App & PWA with Unified Login, Real-Time Dual OTP, Course-Restricted Classes, Auto Roll Numbers & Event Gallery",
     version="8.0.0",
 )
 
@@ -64,6 +64,11 @@ def _normalize_indian_mobile(phone: str) -> str:
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
     return digits
+
+
+class UnifiedLoginRequest(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=150)
+    secret: str = Field(..., min_length=4, max_length=128)
 
 
 class LoginRequest(BaseModel):
@@ -207,6 +212,60 @@ def health_check():
         "smtp_otp_configured": bool(settings.SMTP_USER and settings.SMTP_APP_PASSWORD),
         "firebase_phone_configured": bool(settings.FIREBASE_WEB_API_KEY),
     }
+
+
+@app.post("/api/unified-login")
+def unified_login(payload: UnifiedLoginRequest, db: Session = Depends(get_db)):
+    ident = payload.identifier.strip()
+    secret = payload.secret.strip()
+
+    staff = db.query(StaffUser).filter(StaffUser.email == ident.lower()).first()
+    if staff:
+        if not verify_password(secret, staff.password_hash):
+            raise HTTPException(status_code=401, detail="Invalid Email or Password")
+        token = create_access_token(
+            user_id=staff.id,
+            email=staff.email,
+            role=staff.role,
+            name=staff.full_name,
+            department=staff.department,
+        )
+        return {
+            "account_type": "staff",
+            "access_token": token,
+            "token_type": "bearer",
+            "user": {
+                "id": staff.id,
+                "full_name": staff.full_name,
+                "email": staff.email,
+                "phone": staff.phone,
+                "role": staff.role,
+                "department": staff.department,
+            },
+        }
+
+    phone_10 = _normalize_indian_mobile(secret)
+    stu = (
+        db.query(AdmissionInquiry)
+        .filter(
+            AdmissionInquiry.roll_number == ident.upper(),
+            AdmissionInquiry.status == "Admitted",
+        )
+        .first()
+    )
+    if stu and _normalize_indian_mobile(stu.phone) == phone_10 and len(phone_10) >= 10:
+        return {
+            "account_type": "student",
+            "student": {
+                "roll_id": stu.roll_number,
+                "name": stu.full_name,
+                "department": stu.department,
+                "class_year": stu.class_year,
+                "program": stu.program,
+            },
+        }
+
+    raise HTTPException(status_code=401, detail="Invalid Email/Password or Roll ID/Mobile")
 
 
 @app.post("/api/student/verify")
