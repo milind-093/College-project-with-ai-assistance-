@@ -1,4 +1,4 @@
-// Production Frontend Controller (v8.3) - Auto Hero Rotation + Auto Role Access + Admission Progress + Active User + Idle Logout + PWA Install
+// Production Frontend Controller (v8.4) - Standalone PWA Mode + Instant AI Focus + Auto Hero Rotation + Downloads + Role Access
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -27,6 +27,14 @@ let activeLectureId = null;
 let chatHistory = [];
 let deferredPwaPrompt = null;
 
+function syncStandaloneAppMode() {
+  const isStandalone =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: fullscreen)").matches ||
+    window.navigator.standalone === true;
+  document.body.classList.toggle("pwa-standalone", Boolean(isStandalone));
+}
+
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault();
   deferredPwaPrompt = e;
@@ -49,6 +57,7 @@ async function triggerPwaInstall() {
 window.addEventListener("appinstalled", () => {
   const btn = document.getElementById("pwa-install-btn");
   if (btn) btn.style.display = "none";
+  syncStandaloneAppMode();
 });
 
 // 15 Minutes Inactivity Limit (resets automatically while user interacts with page)
@@ -319,18 +328,71 @@ async function postStudentDoubt(e) {
   }
 }
 
+async function downloadEventPhoto(url, filename) {
+  try {
+    const res = await fetch(url);
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = filename || "bgc-event-photo.jpg";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+  } catch (e) {
+    window.open(url, "_blank");
+  }
+}
+
+function downloadCircularLetter(title, category, dateStr, description) {
+  const safeName = (title || "circular-letter")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "") + ".txt";
+
+  const content = [
+    "PDEA's Baburaoji Gholap College, New Sangvi, Pune - 411027",
+    "Affiliated to Savitribai Phule Pune University (SPPU)",
+    "==========================================================",
+    `Category : ${category}`,
+    `Date     : ${dateStr}`,
+    `Subject  : ${title}`,
+    "==========================================================",
+    "",
+    description || ""
+  ].join("\n");
+
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = safeName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 async function loadEventsGallery() {
   const res = await fetch("/api/events");
   const events = await res.json();
-  document.getElementById("events-gallery-grid").innerHTML = events.map(ev => `
-    <div class="event-card">
-      <img src="${ev.image_url}" alt="${ev.title}" onerror="this.src='https://placehold.co/800x450/4B2882/FDE68A?text=BGC+Sangvi+Campus+Event';" />
-      <div style="padding:18px;">
-        <span style="font-size:11px;font-weight:700;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${ev.tag}</span>
-        <h4 style="font-size:16px;margin:8px 0 4px;">${ev.title}</h4>
-        <p style="font-size:13px;color:#475569;">${ev.description}</p>
-      </div>
-    </div>`).join("");
+  document.getElementById("events-gallery-grid").innerHTML = events.map((ev, idx) => {
+    const cleanSlug = (ev.title || `event-${idx + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const safeUrl = (ev.image_url || "").replace(/'/g, "\\'");
+    return `
+      <div class="event-card">
+        <img src="${ev.image_url}" alt="${ev.title}" onerror="this.src='https://placehold.co/800x450/4B2882/FDE68A?text=BGC+Sangvi+Campus+Event';" />
+        <div style="padding:18px;">
+          <span style="font-size:11px;font-weight:700;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${ev.tag}</span>
+          <h4 style="font-size:16px;margin:8px 0 4px;">${ev.title}</h4>
+          <p style="font-size:13px;color:#475569;">${ev.description}</p>
+          <div style="margin-top:12px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="downloadEventPhoto('${safeUrl}', '${cleanSlug}.jpg')">⬇ Download Photo</button>
+          </div>
+        </div>
+      </div>`;
+  }).join("");
 
   events.filter(e => e.featured_in_hero).forEach(ev => {
     if (!heroSlides.some(h => h.title === ev.title)) {
@@ -357,12 +419,27 @@ async function loadCalendar() {
 async function loadNotices() {
   const res = await fetch("/api/notices");
   const items = await res.json();
-  document.getElementById("notices-list").innerHTML = items.map(n => `
-    <div class="list-item">
-      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${n.category} • ${n.created_at}</div>
-      <h4>${n.title}</h4>
-      <p style="font-size:13px;color:#475569;">${n.description}</p>
-    </div>`).join("");
+  document.getElementById("notices-list").innerHTML = items.map(n => {
+    const encTitle = encodeURIComponent(n.title || "Circular");
+    const encCat = encodeURIComponent(n.category || "Notice");
+    const encDate = encodeURIComponent(n.created_at || "");
+    const encDesc = encodeURIComponent(n.description || "");
+    const externalUrl = n.file_url || n.link || n.attachment_url || "";
+    const extraLinkBtn = externalUrl
+      ? `<a href="${externalUrl}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📄 Open Attachment</a>`
+      : "";
+
+    return `
+      <div class="list-item">
+        <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${n.category} • ${n.created_at}</div>
+        <h4>${n.title}</h4>
+        <p style="font-size:13px;color:#475569;">${n.description}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="downloadCircularLetter(decodeURIComponent('${encTitle}'), decodeURIComponent('${encCat}'), decodeURIComponent('${encDate}'), decodeURIComponent('${encDesc}'))">⬇ Download Circular</button>
+          ${extraLinkBtn}
+        </div>
+      </div>`;
+  }).join("");
 }
 
 async function loadMaterials() {
@@ -450,6 +527,12 @@ function toggleAiChat(force) {
   const isOpen = typeof force === "boolean" ? force : !popup.classList.contains("open");
   popup.classList.toggle("open", isOpen);
   if (launcher) launcher.style.display = isOpen ? "none" : "inline-flex";
+  if (isOpen) {
+    setTimeout(() => {
+      const inp = document.getElementById("ai-input");
+      if (inp) inp.focus();
+    }, 80);
+  }
 }
 
 function sendAiPrompt(text) {
@@ -839,6 +922,7 @@ function closeModal(id) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  syncStandaloneAppMode();
   startIstClock();
   startHeroAutoRotate(5000);
   renderActiveUserBanner();
