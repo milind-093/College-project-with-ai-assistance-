@@ -13,11 +13,9 @@ def get_ist_now_str() -> str:
 
 
 def _offline_rag_fallback(query: str, retrieved_chunks: list[dict], ist_now: str) -> str:
-    top_facts = "
-• ".join(c["text"] for c in retrieved_chunks[:2])
-    return f"({ist_now})
-
-• {top_facts}"
+    sep = chr(10) + "• "
+    top_facts = sep.join(c["text"] for c in retrieved_chunks[:2])
+    return f"({ist_now})" + chr(10) + chr(10) + "• " + top_facts
 
 
 async def generate_campus_reply(user_message: str, db: Session, history: list[dict] | None = None) -> dict:
@@ -30,8 +28,7 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
 
     safe_query = guard.sanitized_text
     retrieved = retrieve_relevant_context(safe_query, db, top_k=4)
-    rag_context_block = "
-".join(f"[{c['source']}] {c['text']}" for c in retrieved)
+    rag_context_block = chr(10).join(f"[{c['source']}] {c['text']}" for c in retrieved)
 
     system_prompt = f"""You are BG-AI, the warm, parent-friendly virtual assistant for PDEA's Baburaoji Gholap College, Sangvi, Pune (pdeabgcollege.edu.in), affiliated with SPPU.
 Current Live Date & Time: {ist_now}
