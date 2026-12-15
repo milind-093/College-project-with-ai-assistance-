@@ -1,4 +1,4 @@
-// Production Frontend Controller (v8) - Active User Badge + Activity-Aware Auto Logout
+// Production Frontend Controller (v8) - Full Admin & Faculty Controls + Student Directories + Password Setter + Idle Auto-Logout
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -25,7 +25,7 @@ let selectedRole = "faculty";
 let activeLectureId = null;
 let chatHistory = [];
 
-// 15 Minutes Inactivity Limit (jab tak user active hai timer reset hota rahega)
+// 15 Minutes Inactivity Limit (resets automatically while user interacts with page)
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 let lastActivityTime = Number(localStorage.getItem("bgc_last_activity") || Date.now());
 
@@ -60,14 +60,12 @@ function renderActiveUserBanner() {
     return;
   }
 
-  // Check 1: Kya user 15 min se bilkul inactive hai?
   const savedLastActive = Number(localStorage.getItem("bgc_last_activity") || lastActivityTime);
   if (Date.now() - savedLastActive > IDLE_TIMEOUT_MS) {
     logoutActiveSession("15 minute tak koi activity na hone ke karan aapko security ke liye logout kar diya gaya hai.");
     return;
   }
 
-  // Check 2: Kya backend JWT token expire ho gaya hai?
   if (authToken && currentStaff) {
     const expMs = decodeTokenExpiry(authToken);
     if (expMs && Date.now() > expMs) {
@@ -97,7 +95,6 @@ function logoutActiveSession(reasonMsg = "") {
   if (reasonMsg) alert(reasonMsg);
 }
 
-// Har 15 second mein check karega ki user inactive toh nahi hai
 setInterval(renderActiveUserBanner, 15000);
 
 function startIstClock() {
@@ -477,6 +474,9 @@ async function verifyRealOtpReset(e) {
   document.getElementById("auth-login-view").style.display = "block";
 }
 
+// =========================================================================
+// WORKSPACE DATA LOADERS & ACTIONS (FACULTY + ADMIN)
+// =========================================================================
 async function openWorkspaceModal() {
   document.getElementById("ws-title").textContent = `${currentStaff.full_name} (${currentStaff.role.toUpperCase()})`;
   document.getElementById("faculty-workspace").style.display = currentStaff.role === "faculty" ? "block" : "none";
@@ -484,31 +484,96 @@ async function openWorkspaceModal() {
   document.getElementById("workspace-modal").classList.add("open");
 
   if (currentStaff.role === "faculty") {
-    const res = await fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } });
-    if (res.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
-    const doubts = await res.json();
-    document.getElementById("ws-doubts-inbox").innerHTML = doubts.map(d => `
-      <div class="list-item">
-        <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${d.subject} • ${d.topic_name} (${d.student_name})</div>
-        <p style="font-weight:600;margin:4px 0;">Q: ${d.question}</p>
-        ${d.status === "Resolved"
-          ? `<div class="alert-banner alert-success" style="margin:0;">✓ Resolved: ${d.teacher_reply}</div>`
-          : `<div style="display:flex;gap:8px;"><input id="rep-${d.id}" placeholder="Write reply..." /><button class="btn btn-purple btn-sm" onclick="replyDoubt(${d.id})">Reply</button></div>`
-        }
-      </div>`).join("") || "<p>No student doubts yet.</p>";
+    await refreshFacultyWorkspace();
   } else {
-    const res = await fetch("/api/admin/inquiries", { headers: { Authorization: `Bearer ${authToken}` } });
-    if (res.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
-    const rows = await res.json();
-    document.getElementById("ws-inquiries-list").innerHTML = rows.map(r => `
-      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div><strong>${r.ref}</strong> • ${r.full_name} (${r.program}) ${r.roll_number ? `• <span style="color:#059669;font-weight:700;">Roll: ${r.roll_number}</span>` : ""}</div>
-        <select style="width:auto;" onchange="adminUpdateStatus(${r.id}, this.value)">
-          <option ${r.status === "Pending Review" ? "selected" : ""}>Pending Review</option>
-          <option ${r.status === "Docs Verified" ? "selected" : ""}>Docs Verified</option>
-          <option ${r.status === "Admitted" ? "selected" : ""}>Admitted</option>
-        </select>
-      </div>`).join("");
+    await refreshAdminWorkspace();
+  }
+}
+
+async function refreshFacultyWorkspace() {
+  // 0. Load My Department Admitted Students Count & List
+  const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
+  if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
+  const stuData = await stuRes.json();
+  document.getElementById("fac-stu-count").textContent = stuData.total_students;
+  document.getElementById("ws-faculty-students").innerHTML = stuData.students.map(s => `
+    <div class="list-item" style="font-size:12px;">
+      <strong>${s.roll_number}</strong> • ${s.full_name}<br>
+      <span style="color:#475569;">${s.class_year} (${s.program}) • 📱 ${s.phone}</span>
+    </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No admitted students in your department yet.</p>";
+
+  // 1. Load My Department Lectures
+  const lecRes = await fetch(`/api/lectures?department=${encodeURIComponent(currentStaff.department)}`);
+  const lecs = await lecRes.json();
+  document.getElementById("ws-my-lectures").innerHTML = lecs.map(l => `
+    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="font-size:12px;"><strong>${l.subject}</strong> (${l.course_class})<br>${l.time_slot}</div>
+      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="facultyDeleteLecture(${l.id})">Delete</button>
+    </div>`).join("");
+
+  // 2. Load Private Student Doubts
+  const res = await fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } });
+  const doubts = await res.json();
+  document.getElementById("ws-doubts-inbox").innerHTML = doubts.map(d => `
+    <div class="list-item">
+      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${d.subject} • ${d.topic_name} (${d.student_name})</div>
+      <p style="font-weight:600;margin:4px 0;">Q: ${d.question}</p>
+      ${d.status === "Resolved"
+        ? `<div class="alert-banner alert-success" style="margin:0;">✓ Resolved: ${d.teacher_reply}</div>`
+        : `<div style="display:flex;gap:8px;"><input id="rep-${d.id}" placeholder="Write reply..." /><button class="btn btn-purple btn-sm" onclick="replyDoubt(${d.id})">Reply</button></div>`
+      }
+    </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No student doubts yet.</p>";
+}
+
+async function facultyCreateLecture(e) {
+  e.preventDefault();
+  const res = await fetch("/api/staff/lectures", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      subject: document.getElementById("lec-subject").value.trim(),
+      course_class: document.getElementById("lec-class").value.trim(),
+      start_time: document.getElementById("lec-start").value,
+      end_time: document.getElementById("lec-end").value,
+      room_no: document.getElementById("lec-room").value.trim(),
+      meeting_link: document.getElementById("lec-link").value.trim()
+    })
+  });
+  if (res.ok) {
+    e.target.reset();
+    await refreshFacultyWorkspace();
+    await loadLectures();
+    alert("Lecture published!");
+  }
+}
+
+async function facultyDeleteLecture(id) {
+  await fetch(`/api/staff/lectures/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  await refreshFacultyWorkspace();
+  await loadLectures();
+}
+
+async function facultyUploadMaterial(e) {
+  e.preventDefault();
+  const res = await fetch("/api/staff/materials", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      title: document.getElementById("mat-title").value.trim(),
+      department: currentStaff.department,
+      course_year: document.getElementById("mat-year").value.trim(),
+      subject: document.getElementById("mat-subject").value.trim(),
+      resource_link: document.getElementById("mat-link").value.trim(),
+      notes_summary: document.getElementById("mat-summary").value.trim()
+    })
+  });
+  if (res.ok) {
+    e.target.reset();
+    await loadMaterials();
+    alert("Study Notes published!");
   }
 }
 
@@ -520,8 +585,130 @@ async function replyDoubt(id) {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({ teacher_reply })
   });
-  openWorkspaceModal();
-  loadLectures();
+  await refreshFacultyWorkspace();
+  await loadLectures();
+}
+
+async function refreshAdminWorkspace() {
+  // 0. Load Total Admitted Students Count & List Across College
+  const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
+  if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
+  const stuData = await stuRes.json();
+  document.getElementById("adm-total-stu-count").textContent = stuData.total_students;
+  document.getElementById("ws-admin-all-students").innerHTML = stuData.students.map(s => `
+    <div class="list-item" style="font-size:12px;">
+      <strong>${s.roll_number}</strong> • ${s.full_name}<br>
+      <span style="color:#475569;">${s.department} (${s.class_year}) • 📱 ${s.phone}</span>
+    </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No admitted students yet.</p>";
+
+  // 1. Load Staff (Teachers & Admins) with Direct Password Setter
+  const stfRes = await fetch("/api/admin/staff", { headers: { Authorization: `Bearer ${authToken}` } });
+  const staffRows = await stfRes.json();
+  document.getElementById("ws-staff-list").innerHTML = staffRows.map(u => `
+    <div class="list-item" style="font-size:12px;">
+      <strong>${u.full_name}</strong> (${u.role.toUpperCase()})<br>
+      <span style="color:#475569;">${u.department} • ${u.email} • 📱 ${u.phone}</span>
+      <div style="display:flex;gap:6px;margin-top:6px;">
+        <input id="newpass-${u.id}" type="text" placeholder="New password (min 6 chars)" style="padding:5px 8px;font-size:11.5px;" />
+        <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id}, '${u.full_name.replace(/'/g, "\\'")}')">Set Password</button>
+      </div>
+    </div>`).join("");
+
+  // 2. Load Student Admissions
+  const inqRes = await fetch("/api/admin/inquiries", { headers: { Authorization: `Bearer ${authToken}` } });
+  const rows = await inqRes.json();
+  document.getElementById("ws-inquiries-list").innerHTML = rows.map(r => `
+    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="font-size:12.5px;"><strong>${r.ref}</strong> • ${r.full_name} (${r.program})<br>📱 ${r.phone} ${r.roll_number ? `• <span style="color:#059669;font-weight:700;">Roll: ${r.roll_number}</span>` : ""}</div>
+      <select style="width:auto;" onchange="adminUpdateStatus(${r.id}, this.value)">
+        <option ${r.status === "Pending Review" ? "selected" : ""}>Pending Review</option>
+        <option ${r.status === "Docs Verified" ? "selected" : ""}>Docs Verified</option>
+        <option ${r.status === "Admitted" ? "selected" : ""}>Admitted</option>
+      </select>
+    </div>`).join("");
+
+  // 3. Load Notices
+  const notRes = await fetch("/api/notices");
+  const notices = await notRes.json();
+  document.getElementById("ws-notices-list").innerHTML = notices.map(n => `
+    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="font-size:12px;"><strong>${n.title}</strong> (${n.category})</div>
+      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${n.id})">Delete</button>
+    </div>`).join("");
+}
+
+async function adminCreateStaff(e) {
+  e.preventDefault();
+  const res = await fetch("/api/admin/staff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      full_name: document.getElementById("stf-name").value.trim(),
+      email: document.getElementById("stf-email").value.trim(),
+      phone: document.getElementById("stf-phone").value.trim(),
+      password: document.getElementById("stf-pass").value,
+      role: document.getElementById("stf-role").value,
+      department: document.getElementById("stf-dept").value
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    alert(data.detail || "Failed to add staff");
+    return;
+  }
+  e.target.reset();
+  await refreshAdminWorkspace();
+  alert("Teacher / Staff login created successfully!");
+}
+
+async function adminSetStaffPassword(staffId, staffName) {
+  const input = document.getElementById(`newpass-${staffId}`);
+  const new_password = input.value.trim();
+  if (new_password.length < 6) {
+    alert("Password kam se kam 6 characters ka hona chahiye.");
+    return;
+  }
+  const res = await fetch(`/api/admin/staff/${staffId}/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({ new_password })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    alert(data.detail || "Failed to update password");
+    return;
+  }
+  input.value = "";
+  alert(`${staffName} ka naya password save ho gaya hai!`);
+}
+
+async function adminDirectEnrollStudent(e) {
+  e.preventDefault();
+  const [program, department, dept_code] = document.getElementById("adm-direct-program").value.split("|");
+  const createRes = await fetch("/api/inquiries", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      full_name: document.getElementById("adm-direct-name").value.trim(),
+      phone: document.getElementById("adm-direct-phone").value.trim(),
+      department,
+      dept_code,
+      class_year: document.getElementById("adm-direct-year").value,
+      program,
+      previous_percentage: "Office Direct Admission",
+      message: "Enrolled by Office Admin"
+    })
+  });
+  const created = await createRes.json();
+  const newId = Number(created.application_ref.split("-").pop());
+  await fetch(`/api/admin/inquiries/${newId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({ status: "Admitted" })
+  });
+  e.target.reset();
+  await refreshAdminWorkspace();
+  alert("Student enrolled & Class Roll Number generated!");
 }
 
 async function adminUpdateStatus(id, status) {
@@ -530,7 +717,55 @@ async function adminUpdateStatus(id, status) {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({ status })
   });
-  openWorkspaceModal();
+  await refreshAdminWorkspace();
+}
+
+async function adminCreateNotice(e) {
+  e.preventDefault();
+  const res = await fetch("/api/staff/notices", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      title: document.getElementById("not-title").value.trim(),
+      category: document.getElementById("not-cat").value,
+      description: document.getElementById("not-desc").value.trim(),
+      badge: "NEW"
+    })
+  });
+  if (res.ok) {
+    e.target.reset();
+    await refreshAdminWorkspace();
+    await loadNotices();
+    alert("Notice published!");
+  }
+}
+
+async function adminDeleteNotice(id) {
+  await fetch(`/api/admin/notices/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  await refreshAdminWorkspace();
+  await loadNotices();
+}
+
+async function adminCreateCalendar(e) {
+  e.preventDefault();
+  const res = await fetch("/api/admin/calendar", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      event_date: document.getElementById("cal-date").value.trim(),
+      event_type: document.getElementById("cal-type").value,
+      title: document.getElementById("cal-title").value.trim(),
+      details: document.getElementById("cal-details").value.trim()
+    })
+  });
+  if (res.ok) {
+    e.target.reset();
+    await loadCalendar();
+    alert("Calendar event added!");
+  }
 }
 
 async function adminUploadEventFile(e) {
