@@ -1,4 +1,4 @@
-// Production Frontend Controller (v8.2) - Auto Role Access + Admission Progress Stepper + Active User + Idle Auto-Logout + PWA Install
+// Production Frontend Controller (v8.3) - Auto Hero Rotation + Auto Role Access + Admission Progress + Active User + Idle Logout + PWA Install
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -18,6 +18,7 @@ let heroSlides = [
   }
 ];
 let currentSlideIdx = 0;
+let heroAutoRotateTimer = null;
 let currentStudent = JSON.parse(localStorage.getItem("bgc_student") || "null");
 let authToken = localStorage.getItem("bgc_staff_token") || "";
 let currentStaff = JSON.parse(localStorage.getItem("bgc_staff_user") || "null");
@@ -134,9 +135,10 @@ function startIstClock() {
   setInterval(tick, 1000);
 }
 
-function changeHeroSlide(delta) {
-  currentSlideIdx = (currentSlideIdx + delta + heroSlides.length) % heroSlides.length;
+function applyHeroSlide(idx) {
+  currentSlideIdx = (idx + heroSlides.length) % heroSlides.length;
   const s = heroSlides[currentSlideIdx];
+  if (!s) return;
   document.getElementById("hero-tag").textContent = s.tag;
   document.getElementById("hero-title").textContent = s.title;
   document.getElementById("hero-desc").textContent = s.desc;
@@ -144,6 +146,20 @@ function changeHeroSlide(delta) {
   cta.textContent = s.ctaText;
   cta.href = s.ctaHref;
   document.getElementById("hero-bg").style.backgroundImage = s.bg;
+}
+
+function changeHeroSlide(delta) {
+  applyHeroSlide(currentSlideIdx + delta);
+  startHeroAutoRotate(5000);
+}
+
+function startHeroAutoRotate(intervalMs = 5000) {
+  if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
+  heroAutoRotateTimer = setInterval(() => {
+    if (heroSlides.length > 1) {
+      applyHeroSlide(currentSlideIdx + 1);
+    }
+  }, intervalMs);
 }
 
 function openUnifiedLoginModal() {
@@ -324,6 +340,7 @@ async function loadEventsGallery() {
       });
     }
   });
+  applyHeroSlide(currentSlideIdx);
 }
 
 async function loadCalendar() {
@@ -823,6 +840,7 @@ function closeModal(id) {
 
 document.addEventListener("DOMContentLoaded", () => {
   startIstClock();
+  startHeroAutoRotate(5000);
   renderActiveUserBanner();
   loadLectures();
   loadEventsGallery();
