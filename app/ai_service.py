@@ -13,6 +13,12 @@ def get_ist_now_str() -> str:
     return datetime.now(IST).strftime("%A, %d %b %Y, %I:%M %p IST")
 
 
+def _format_exception(exc: Exception) -> str:
+    exc_name = type(exc).__name__
+    exc_detail = str(exc).strip() or repr(exc)
+    return f"{exc_name}: {exc_detail[:140]}"
+
+
 def _extract_interaction_text(data: dict) -> str:
     if isinstance(data.get("output_text"), str) and data["output_text"].strip():
         return data["output_text"].strip()
@@ -69,10 +75,11 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
     combined_input = chr(10).join(recent_turns)
 
     last_error = ""
+    timeout_cfg = httpx.Timeout(30.0, connect=10.0)
 
     if settings.GEMINI_API_KEY and not settings.GEMINI_API_KEY.startswith("your_"):
         candidate_models = []
-        for m in [settings.GEMINI_MODEL, "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]:
+        for m in [settings.GEMINI_MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]:
             if m and m not in candidate_models:
                 candidate_models.append(m)
 
@@ -81,7 +88,7 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
             "x-goog-api-key": settings.GEMINI_API_KEY,
         }
 
-        async with httpx.AsyncClient(timeout=25.0) as client:
+        async with httpx.AsyncClient(timeout=timeout_cfg) as client:
             for model_name in candidate_models:
                 try:
                     resp = await client.post(
@@ -97,6 +104,7 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
                         reply_text = _extract_interaction_text(resp.json())
                         if reply_text:
                             return {"reply": sanitize_output(reply_text), "provider": f"Gemini Interactions ({model_name})"}
+                        last_error = f"Interactions 200 ({model_name}): empty response body"
                     else:
                         try:
                             err_msg = resp.json().get("error", {}).get("message", resp.text[:140])
@@ -104,7 +112,7 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
                             err_msg = resp.text[:140]
                         last_error = f"Interactions {resp.status_code} ({model_name}): {err_msg}"
                 except Exception as exc:
-                    last_error = f"Interactions error ({model_name}): {str(exc)[:100]}"
+                    last_error = f"Interactions error ({model_name}): {_format_exception(exc)}"
     else:
         last_error = "GEMINI_API_KEY missing in environment"
 
@@ -116,7 +124,7 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
         messages.append({"role": "user", "content": safe_query})
 
         try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
+            async with httpx.AsyncClient(timeout=timeout_cfg) as client:
                 resp = await client.post(
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}", "Content-Type": "application/json"},
@@ -126,8 +134,10 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
                     raw_text = resp.json()["choices"][0]["message"]["content"].strip()
                     if raw_text:
                         return {"reply": sanitize_output(raw_text), "provider": f"Groq ({settings.GROQ_MODEL})"}
+                else:
+                    last_error += f" | Groq {resp.status_code}"
         except Exception as exc:
-            last_error += f" | Groq error: {str(exc)[:80]}"
+            last_error += f" | Groq {_format_exception(exc)}"
 
     return {
         "reply": sanitize_output(_offline_rag_fallback(safe_query, retrieved, ist_now, last_error)),
