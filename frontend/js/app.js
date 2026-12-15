@@ -1,4 +1,4 @@
-// Production Frontend Controller (v8.1) - Auto Role Access + Admission Progress Stepper + Active User + Idle Auto-Logout + PWA Install
+// Production Frontend Controller (v8.2) - Auto Role Access + Admission Progress Stepper + Active User + Idle Auto-Logout + PWA Install
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
@@ -429,8 +429,10 @@ async function trackAdmission() {
 
 function toggleAiChat(force) {
   const popup = document.getElementById("ai-chat-popup");
-  if (typeof force === "boolean") popup.classList.toggle("open", force);
-  else popup.classList.toggle("open");
+  const launcher = document.querySelector(".sticky-ai-launcher");
+  const isOpen = typeof force === "boolean" ? force : !popup.classList.contains("open");
+  popup.classList.toggle("open", isOpen);
+  if (launcher) launcher.style.display = isOpen ? "none" : "inline-flex";
 }
 
 function sendAiPrompt(text) {
