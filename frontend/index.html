@@ -273,7 +273,7 @@
     </div>
   </div>
 
-  <!-- Staff Workspace Modal -->
+  <!-- Full-Featured Staff & Admin Workspace Modal -->
   <div id="workspace-modal" class="modal-backdrop">
     <div class="modal-card wide">
       <div class="modal-header">
@@ -284,28 +284,169 @@
         </div>
       </div>
       <div class="modal-body">
+
+        <!-- ================= FACULTY (TEACHER) WORKSPACE ================= -->
         <div id="faculty-workspace" style="display:none;">
-          <h4>💬 Private Subject Student Doubts</h4>
-          <div id="ws-doubts-inbox"></div>
+          <div class="ws-grid">
+            <!-- 1. My Class / Department Students List -->
+            <div class="ws-card">
+              <h4>🎓 My Department Students (<span id="fac-stu-count">0</span>)</h4>
+              <div id="ws-faculty-students" style="max-height:260px;overflow-y:auto;"></div>
+            </div>
+
+            <!-- 2. Schedule Live Lecture -->
+            <div class="ws-card">
+              <h4>📹 Schedule Google Meet Lecture</h4>
+              <form class="form-grid" onsubmit="facultyCreateLecture(event)">
+                <input id="lec-subject" required placeholder="Subject Name (e.g., Data Structures) *" />
+                <input id="lec-class" required placeholder="Class (e.g., SY B.Sc. Computer Science) *" />
+                <div class="form-row-2">
+                  <input id="lec-start" type="time" value="10:00" required />
+                  <input id="lec-end" type="time" value="11:00" required />
+                </div>
+                <input id="lec-room" value="Google Meet Live" placeholder="Room / Mode" />
+                <input id="lec-link" value="https://meet.google.com/new" placeholder="Google Meet URL" />
+                <button type="submit" class="btn btn-purple btn-sm">+ Publish Lecture</button>
+              </form>
+              <div id="ws-my-lectures" style="margin-top:12px;"></div>
+            </div>
+
+            <!-- 3. Upload Study Notes -->
+            <div class="ws-card">
+              <h4>📚 Upload Study Notes &amp; Manuals</h4>
+              <form class="form-grid" onsubmit="facultyUploadMaterial(event)">
+                <input id="mat-title" required placeholder="Notes Title (e.g., Unit 3 Python Notes) *" />
+                <input id="mat-year" required placeholder="Class Year (e.g., SY B.Sc. CS) *" />
+                <input id="mat-subject" required placeholder="Subject *" />
+                <input id="mat-link" value="https://www.pdeabgcollege.edu.in/" placeholder="PDF / Drive Link" />
+                <textarea id="mat-summary" rows="2" placeholder="Topic summary / important questions..."></textarea>
+                <button type="submit" class="btn btn-purple btn-sm">+ Publish Notes</button>
+              </form>
+            </div>
+
+            <!-- 4. Private Student Doubts Inbox -->
+            <div class="ws-card">
+              <h4>💬 Private Student Doubts Inbox</h4>
+              <div id="ws-doubts-inbox"></div>
+            </div>
+          </div>
         </div>
+
+        <!-- ================= OFFICE ADMIN WORKSPACE ================= -->
         <div id="admin-workspace" style="display:none;">
           <div class="ws-grid">
+
+            <!-- 1. Total Admitted Students Count & Complete Directory -->
             <div class="ws-card">
-              <h4>🎓 Student Admissions &amp; Auto Roll Generation</h4>
-              <div id="ws-inquiries-list"></div>
+              <h4>📊 Total Admitted Students (<span id="adm-total-stu-count">0</span>)</h4>
+              <div id="ws-admin-all-students" style="max-height:280px;overflow-y:auto;"></div>
             </div>
+
+            <!-- 2. Add Teacher / Admin + Set Anyone's Password -->
             <div class="ws-card">
-              <h4>📸 Upload Campus Event Photo (From Device)</h4>
+              <h4>👨‍🏫 Staff Accounts &amp; Set Any Password</h4>
+              <form class="form-grid" onsubmit="adminCreateStaff(event)">
+                <input id="stf-name" required placeholder="Full Name (e.g., Prof. R. Jadhav) *" />
+                <input id="stf-email" type="email" required placeholder="Email (e.g., prof.jadhav@bgc.edu.in) *" />
+                <div class="form-row-2">
+                  <input id="stf-phone" required placeholder="10-Digit Mobile (OTP) *" />
+                  <input id="stf-pass" required placeholder="Initial Password *" value="Faculty@BGC2026" />
+                </div>
+                <div class="form-row-2">
+                  <select id="stf-role">
+                    <option value="faculty">Faculty (Teacher)</option>
+                    <option value="admin">Office Admin</option>
+                  </select>
+                  <select id="stf-dept">
+                    <option value="Computer Science">Computer Science</option>
+                    <option value="Commerce">Commerce</option>
+                    <option value="Chemistry">Chemistry</option>
+                    <option value="Arts">Arts</option>
+                    <option value="Central Administration">Central Administration</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-purple btn-sm">+ Create Staff Login</button>
+              </form>
+              <div id="ws-staff-list" style="margin-top:12px;max-height:240px;overflow-y:auto;"></div>
+            </div>
+
+            <!-- 3. Direct Add Student + Approve Admissions -->
+            <div class="ws-card">
+              <h4>🎓 Add Student &amp; Approve Admissions</h4>
+              <form class="form-grid" onsubmit="adminDirectEnrollStudent(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:12px;margin-bottom:10px;">
+                <div class="form-row-2">
+                  <input id="adm-direct-name" required placeholder="Student Full Name *" />
+                  <input id="adm-direct-phone" required placeholder="Student Mobile *" />
+                </div>
+                <div class="form-row-2">
+                  <select id="adm-direct-program">
+                    <option value="B.Sc. Computer Science (BCS)|Computer Science|BCS">B.Sc. CS (BCS)</option>
+                    <option value="B.Com (NEP 2020 Honours)|Commerce|BCOM">B.Com Honours</option>
+                    <option value="B.Sc. Chemistry / Biotech|Chemistry|BSC">B.Sc. Chemistry</option>
+                    <option value="B.A. Humanities|Arts|BA">B.A. Humanities</option>
+                  </select>
+                  <select id="adm-direct-year">
+                    <option value="FY">FY</option>
+                    <option value="SY">SY</option>
+                    <option value="TY">TY</option>
+                  </select>
+                </div>
+                <button type="submit" class="btn btn-gold btn-sm">+ Direct Enroll &amp; Generate Roll No.</button>
+              </form>
+              <div id="ws-inquiries-list" style="max-height:220px;overflow-y:auto;"></div>
+            </div>
+
+            <!-- 4. Publish / Delete SPPU Circulars & Notices -->
+            <div class="ws-card">
+              <h4>📢 Publish &amp; Manage Notices</h4>
+              <form class="form-grid" onsubmit="adminCreateNotice(event)">
+                <input id="not-title" required placeholder="Circular / Notice Title *" />
+                <select id="not-cat">
+                  <option value="Admission">Admission</option>
+                  <option value="SPPU Exam">SPPU Exam</option>
+                  <option value="Scholarship">Scholarship</option>
+                  <option value="General">General</option>
+                </select>
+                <textarea id="not-desc" rows="2" required placeholder="Notice details..."></textarea>
+                <button type="submit" class="btn btn-purple btn-sm">+ Publish Circular</button>
+              </form>
+              <div id="ws-notices-list" style="margin-top:12px;max-height:170px;overflow-y:auto;"></div>
+            </div>
+
+            <!-- 5. Add Academic Calendar Event -->
+            <div class="ws-card">
+              <h4>📅 Add Academic Calendar Date</h4>
+              <form class="form-grid" onsubmit="adminCreateCalendar(event)">
+                <div class="form-row-2">
+                  <input id="cal-date" required placeholder="Date (e.g., 10 Jan 2027) *" />
+                  <select id="cal-type">
+                    <option value="Exam">Exam</option>
+                    <option value="Scholarship">Scholarship</option>
+                    <option value="Event">Event</option>
+                    <option value="Holiday">Holiday</option>
+                  </select>
+                </div>
+                <input id="cal-title" required placeholder="Event Title *" />
+                <input id="cal-details" required placeholder="Venue / Instructions *" />
+                <button type="submit" class="btn btn-purple btn-sm">+ Add to Calendar</button>
+              </form>
+            </div>
+
+            <!-- 6. Upload Campus Event Photo -->
+            <div class="ws-card">
+              <h4>📸 Upload Campus Event Photo</h4>
               <form class="form-grid" onsubmit="adminUploadEventFile(event)">
-                <input name="title" required placeholder="Event Title" />
-                <input name="tag" required placeholder="Tag (e.g., Annual Gathering 2026)" />
-                <input name="description" required placeholder="Caption" />
+                <input name="title" required placeholder="Event Title *" />
+                <input name="tag" required placeholder="Tag (e.g., Science Fest 2026) *" />
+                <input name="description" required placeholder="Caption *" />
                 <input name="file" type="file" accept="image/*" required />
                 <button type="submit" class="btn btn-purple btn-sm">Upload Photo</button>
               </form>
             </div>
+
           </div>
         </div>
+
       </div>
     </div>
   </div>
