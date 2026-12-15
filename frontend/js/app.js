@@ -1,10 +1,10 @@
-// Production Frontend Controller (v8.4) - Standalone PWA Mode + Instant AI Focus + Auto Hero Rotation + Downloads + Role Access
+// Production Frontend Controller (v8.5) - Pure Auto-Slide Hero + Standalone PWA + Public Time Table + About + Downloads
 let heroSlides = [
   {
     tag: "DBT Star College & SPPU NEP 2020 Campus",
     title: "The Science and Soul of Higher Learning",
-    desc: "From DBT Star science laboratories and AI/Python bootcamps to live Google Meet lectures and private teacher doubt rooms in New Sangvi, Pune.",
-    ctaText: "JOIN LIVE LECTURES & DOUBT ROOM >",
+    desc: "From DBT Star science laboratories and AI/Python bootcamps to class lecture schedules and private teacher doubt rooms in New Sangvi, Pune.",
+    ctaText: "VIEW CLASS TIME TABLE >",
     ctaHref: "#lectures-section",
     bg: "url('https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1600&q=80')"
   },
@@ -144,6 +144,14 @@ function startIstClock() {
   setInterval(tick, 1000);
 }
 
+function renderHeroDots() {
+  const dotsEl = document.getElementById("hero-dots");
+  if (!dotsEl) return;
+  dotsEl.innerHTML = heroSlides.map((_, i) => `
+    <button type="button" class="hero-dot ${i === currentSlideIdx ? "active" : ""}" aria-label="Slide ${i + 1}" onclick="goToHeroSlide(${i})"></button>
+  `).join("");
+}
+
 function applyHeroSlide(idx) {
   currentSlideIdx = (idx + heroSlides.length) % heroSlides.length;
   const s = heroSlides[currentSlideIdx];
@@ -155,14 +163,15 @@ function applyHeroSlide(idx) {
   cta.textContent = s.ctaText;
   cta.href = s.ctaHref;
   document.getElementById("hero-bg").style.backgroundImage = s.bg;
+  renderHeroDots();
 }
 
-function changeHeroSlide(delta) {
-  applyHeroSlide(currentSlideIdx + delta);
-  startHeroAutoRotate(5000);
+function goToHeroSlide(idx) {
+  applyHeroSlide(idx);
+  startHeroAutoRotate(4500);
 }
 
-function startHeroAutoRotate(intervalMs = 5000) {
+function startHeroAutoRotate(intervalMs = 4500) {
   if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
   heroAutoRotateTimer = setInterval(() => {
     if (heroSlides.length > 1) {
@@ -248,37 +257,63 @@ async function loadLectures() {
   const res = await fetch(`/api/lectures${deptParam}`);
   const lectures = await res.json();
   const banner = document.getElementById("student-banner");
+  const isLoggedIn = Boolean(currentStudent || currentStaff);
 
   if (currentStudent) {
     banner.className = "alert-banner alert-success";
-    banner.innerHTML = `<span>✓ Automatic Access Unlocked for <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • <strong>${currentStudent.department}</strong> classes &amp; Doubt Rooms active.</span>`;
+    banner.innerHTML = `<span>✓ Logged in as <strong>${currentStudent.name}</strong> (<code>${currentStudent.roll_id}</code>) • <strong>${currentStudent.department}</strong> Live Meet links &amp; Private Doubt Rooms unlocked.</span>`;
   } else if (currentStaff) {
     banner.className = "alert-banner alert-success";
-    banner.innerHTML = `<span>✓ Automatic ${currentStaff.role.toUpperCase()} Access Active for <strong>${currentStaff.full_name}</strong> (${currentStaff.department}).</span> <button class="btn btn-purple btn-sm" onclick="openWorkspaceModal()">Open Workspace</button>`;
+    banner.innerHTML = `<span>✓ Logged in as <strong>${currentStaff.full_name}</strong> (${currentStaff.role.toUpperCase()} • ${currentStaff.department}) • Full lecture &amp; doubt room access active.</span> <button class="btn btn-purple btn-sm" onclick="openWorkspaceModal()">Open Workspace</button>`;
   } else {
-    banner.className = "alert-banner alert-warn";
-    banner.innerHTML = `<span>🔒 Login karne par aapke role/department ke hisaab se Google Meet links aur Doubt Rooms automatic unlock ho jayenge.</span> <button class="btn btn-purple btn-sm" onclick="openUnifiedLoginModal()">Login Now</button>`;
+    banner.className = "alert-banner alert-info";
+    banner.innerHTML = `<span>📅 <strong>Public Class Lecture Time Table:</strong> Neeche sabhi classes ke lecture schedule diye gaye hain. Live Google Meet aur Doubt Room ke liye Student ya Staff account se login karein.</span> <button class="btn btn-purple btn-sm" onclick="openUnifiedLoginModal()">Student / Staff Login</button>`;
   }
 
-  document.getElementById("lectures-grid").innerHTML = lectures.map(l => {
-    const allowed = Boolean(currentStudent || currentStaff);
-    return `
-      <div class="card">
-        <div>
-          <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${l.department}</span>
-          <h3 style="font-size:17px;margin:10px 0 6px;">${l.subject}</h3>
-          <p style="font-size:13px;color:#475569;"><strong>Faculty:</strong> ${l.teacher_name}<br><strong>Class:</strong> ${l.course_class}<br><strong>Time:</strong> ${l.time_slot}</p>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;">
-          ${allowed
-            ? `<a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Google Meet</a>
-               <button class="btn btn-outline btn-sm" onclick="openDoubtModal(${l.id})">💬 Doubt Room (${l.doubt_count})</button>`
-            : `<button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Login to Join</button>
-               <button class="btn btn-outline btn-sm" onclick="openUnifiedLoginModal()">🔒 Login for Doubt</button>`
-          }
-        </div>
+  if (!isLoggedIn) {
+    document.getElementById("lectures-grid").style.display = "block";
+    document.getElementById("lectures-grid").innerHTML = `
+      <div class="panel-box" style="padding:0;overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:13.5px;text-align:left;">
+          <thead>
+            <tr style="background:#F4F0FA;color:#4B2882;border-bottom:1px solid #E2E8F0;">
+              <th style="padding:12px 14px;">Class / Std</th>
+              <th style="padding:12px 14px;">Department</th>
+              <th style="padding:12px 14px;">Lecture / Subject</th>
+              <th style="padding:12px 14px;">Faculty</th>
+              <th style="padding:12px 14px;">Time Slot</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${lectures.map(l => `
+              <tr style="border-bottom:1px solid #E2E8F0;">
+                <td style="padding:12px 14px;font-weight:700;color:#0F172A;">${l.course_class}</td>
+                <td style="padding:12px 14px;"><span style="font-size:11px;font-weight:700;color:#4B2882;background:#F4F0FA;padding:3px 8px;border-radius:6px;">${l.department}</span></td>
+                <td style="padding:12px 14px;font-weight:600;">${l.subject}</td>
+                <td style="padding:12px 14px;color:#475569;">${l.teacher_name}</td>
+                <td style="padding:12px 14px;font-weight:600;color:#334155;">🕒 ${l.time_slot}</td>
+              </tr>
+            `).join("") || `<tr><td colspan="5" style="padding:16px;color:#64748B;">Abhi koi lecture schedule available nahi hai.</td></tr>`}
+          </tbody>
+        </table>
       </div>`;
-  }).join("");
+    return;
+  }
+
+  document.getElementById("lectures-grid").style.display = "grid";
+  document.getElementById("lectures-grid").innerHTML = lectures.map(l => `
+    <div class="card">
+      <div>
+        <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${l.department}</span>
+        <h3 style="font-size:17px;margin:10px 0 6px;">${l.subject}</h3>
+        <p style="font-size:13px;color:#475569;"><strong>Class / Std:</strong> ${l.course_class}<br><strong>Faculty:</strong> ${l.teacher_name}<br><strong>Time:</strong> ${l.time_slot}</p>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;">
+        <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">📹 Google Meet</a>
+        <button class="btn btn-outline btn-sm" onclick="openDoubtModal(${l.id})">💬 Doubt Room (${l.doubt_count})</button>
+      </div>
+    </div>
+  `).join("");
 }
 
 async function openDoubtModal(lectureId) {
@@ -924,7 +959,27 @@ function closeModal(id) {
 document.addEventListener("DOMContentLoaded", () => {
   syncStandaloneAppMode();
   startIstClock();
-  startHeroAutoRotate(5000);
+  applyHeroSlide(0);
+  startHeroAutoRotate(4500);
+
+  const heroEl = document.getElementById("hero-section");
+  if (heroEl) {
+    heroEl.addEventListener("mouseenter", () => {
+      if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
+    });
+    heroEl.addEventListener("mouseleave", () => startHeroAutoRotate(4500));
+    heroEl.addEventListener("touchstart", () => {
+      if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
+    }, { passive: true });
+    heroEl.addEventListener("touchend", () => startHeroAutoRotate(4500), { passive: true });
+  }
+
+  document.querySelectorAll('.sub-nav .nav-links a[href^="#"]').forEach((link) => {
+    link.addEventListener("click", () => {
+      link.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    });
+  });
+
   renderActiveUserBanner();
   loadLectures();
   loadEventsGallery();
