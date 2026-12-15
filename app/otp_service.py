@@ -12,22 +12,14 @@ def _send_smtp_sync(to_email: str, otp_code: str, user_name: str) -> bool:
     msg["Subject"] = f"BGC Sangvi Portal - Password Reset OTP: {otp_code}"
     msg["From"] = f"{settings.SMTP_FROM_NAME} <{settings.SMTP_USER}>"
     msg["To"] = to_email
-    msg.set_content(
-        f"Dear {user_name},
-
-"
-        f"Your 6-digit verification OTP to reset your Baburaoji Gholap College Portal password is:
-
-"
-        f"    {otp_code}
-
-"
-        f"This OTP is valid for 5 minutes. Do not share it with anyone.
-
-"
-        f"Regards,
-PDEA's Baburaoji Gholap College IT Cell, Sangvi, Pune"
+    body = (
+        f"Dear {user_name},\n\n"
+        f"Your 6-digit verification OTP to reset your Baburaoji Gholap College Portal password is:\n\n"
+        f"    {otp_code}\n\n"
+        f"This OTP is valid for 5 minutes. Do not share it with anyone.\n\n"
+        f"Regards,\nPDEA's Baburaoji Gholap College IT Cell, Sangvi, Pune"
     )
+    msg.set_content(body)
 
     try:
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=12) as server:
