@@ -1,25 +1,25 @@
 {
-  "name": "Baburaoji Gholap College Portal",
-  "short_name": "BGC Portal",
-  "description": "PDEA's Baburaoji Gholap College, Sangvi, Pune — Official Campus Portal",
-  "start_url": "/?source=pwa",
+  "name": "PDEA's Baburaoji Gholap College, Sangvi",
+  "short_name": "BGC Sangvi",
+  "description": "Campus Portal, Admissions, Classroom & BG-AI Assistant for PDEA's Baburaoji Gholap College, New Sangvi, Pune.",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#4B2882",
   "orientation": "portrait-primary",
+  "background_color": "#180E34",
+  "theme_color": "#4C1D95",
   "icons": [
     {
-      "src": "/icons/icon-192.svg",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%234C1D95'/%3E%3Crect x='10' y='10' width='172' height='172' rx='28' fill='none' stroke='%23F59E0B' stroke-width='6'/%3E%3Ctext x='96' y='92' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='48' fill='%23FFFFFF'%3EBGC%3C/text%3E%3Ctext x='96' y='132' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='24' fill='%23F59E0B'%3E1989%3C/text%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     },
     {
-      "src": "/icons/icon-512.svg",
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%234C1D95'/%3E%3Crect x='24' y='24' width='464' height='464' rx='76' fill='none' stroke='%23F59E0B' stroke-width='14'/%3E%3Ctext x='256' y='245' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='128' fill='%23FFFFFF'%3EBGC%3C/text%3E%3Ctext x='256' y='345' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='64' fill='%23F59E0B'%3E1989%3C/text%3E%3C/svg%3E",
       "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ]
 }
