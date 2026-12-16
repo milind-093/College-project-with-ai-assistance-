@@ -483,15 +483,17 @@
     </div>
   </div>
 
-  <!-- BG-AI HELPDESK DRAWER -->
-  <div id="bg-ai-drawer" class="chat-drawer hidden">
+  <!-- BG-AI CENTER POPUP MODAL -->
+  <div id="bg-ai-backdrop" class="chat-backdrop hidden" onclick="toggleChatDrawer(false)"></div>
+  <div id="bg-ai-drawer" class="chat-drawer hidden" role="dialog" aria-modal="true" aria-label="BG-AI Campus Assistant">
     <div class="chat-header">
       <div>
         <strong>BG-AI Campus Assistant</strong>
-        <div class="chat-sub">EN / हिंदी / मराठी</div>
+        <div class="chat-sub">EN / हिंदी / मराठी • Live Campus Helpdesk</div>
       </div>
       <button type="button" class="btn btn-sm btn-outline-light" onclick="toggleChatDrawer(false)">✕</button>
     </div>
+    <div id="bg-ai-status" class="chat-status-bar">Popup opened • Type your question below or tap a quick topic</div>
     <div id="chat-messages" class="chat-messages">
       <div class="chat-msg bot">Namaskar! Ask me about Baburaoji Gholap College admissions, courses, scholarships, or exam schedules in English, Hindi, or Marathi.</div>
     </div>
