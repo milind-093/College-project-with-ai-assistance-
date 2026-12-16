@@ -1,5 +1,6 @@
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import Column, Integer, String, Text, Boolean, Float
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import relationship
 from app.database import Base
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -19,22 +20,33 @@ class StaffUser(Base):
     phone = Column(String(20), nullable=False)
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20), default="faculty")  # faculty | admin
+    faculty_category = Column(String(100), default="Assistant Professor")
     department = Column(String(100), default="Computer Science")
     is_active = Column(Boolean, default=True)
     created_at = Column(String(60), default=now_ist_str)
 
 
-class OtpRequest(Base):
-    __tablename__ = "otp_requests"
+class FacultyCategory(Base):
+    __tablename__ = "faculty_categories"
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    email = Column(String(150), index=True, nullable=False)
-    phone = Column(String(20), nullable=False)
-    otp_code = Column(String(10), nullable=False)
-    expires_at = Column(Float, nullable=False)
-    used = Column(Boolean, default=False)
-    created_at = Column(String(60), default=now_ist_str)
+    name = Column(String(100), unique=True, index=True, nullable=False)
+    description = Column(String(220), default="Teaching & Academic Faculty")
+    created_by = Column(String(120), default="Admin")
+
+
+class AcademicClass(Base):
+    __tablename__ = "academic_classes"
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(80), unique=True, index=True, nullable=False)
+    subject = Column(String(140), default="General Science & Mathematics")
+    teacher_screen = Column(String(120), default="Live Classroom, Attendance & Doubts")
+    sort_order = Column(Integer, default=100)
+    department = Column(String(100), default="General")
+    created_by = Column(String(120), default="Admin")
 
 
 class AdmissionInquiry(Base):
@@ -42,18 +54,19 @@ class AdmissionInquiry(Base):
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    ref_code = Column(String(40), unique=True, index=True, nullable=False)
+    ref_code = Column(String(40), unique=True, index=True, nullable=True)
     roll_number = Column(String(50), unique=True, index=True, nullable=True)
     full_name = Column(String(120), nullable=False)
-    phone = Column(String(20), index=False, nullable=False)
+    email = Column(String(150), nullable=True)
+    phone = Column(String(20), nullable=False)
     department = Column(String(100), nullable=False)
     dept_code = Column(String(20), default="GEN")
-    class_year = Column(String(20), default="FY")
-    program = Column(String(140), nullable=False)
-    previous_percentage = Column(String(50), default="")
+    class_year = Column(String(80), default="1st Std")
+    program = Column(String(150), nullable=False)
+    previous_percentage = Column(String(40), default="")
     message = Column(Text, default="")
-    admin_remark = Column(String(255), default="")
     status = Column(String(40), default="Pending Review")  # Pending Review | Docs Verified | Admitted | Rejected
+    admin_remark = Column(String(255), default="")
     created_at = Column(String(60), default=now_ist_str)
 
 
@@ -62,16 +75,18 @@ class LiveLecture(Base):
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    subject = Column(String(140), nullable=False)
+    subject = Column(String(150), nullable=False)
     department = Column(String(100), nullable=False)
-    course_class = Column(String(120), nullable=False)
+    course_class = Column(String(100), nullable=False)
     teacher_name = Column(String(120), nullable=False)
-    teacher_email = Column(String(150), default="")
+    teacher_email = Column(String(150), nullable=False)
     time_slot = Column(String(80), nullable=False)
     room_no = Column(String(60), default="Google Meet Live")
-    meeting_link = Column(String(255), nullable=False)
+    meeting_link = Column(String(400), nullable=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(String(60), default=now_ist_str)
+
+    doubts = relationship("LectureDoubt", back_populates="lecture", cascade="all, delete-orphan")
 
 
 class LectureDoubt(Base):
@@ -79,29 +94,31 @@ class LectureDoubt(Base):
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    lecture_id = Column(Integer, index=True, nullable=False)
-    student_roll = Column(String(50), index=True, nullable=False)
+    lecture_id = Column(Integer, ForeignKey("live_lectures.id", ondelete="CASCADE"), nullable=False, index=True)
+    student_roll = Column(String(50), nullable=False, index=True)
     student_name = Column(String(120), nullable=False)
-    student_class = Column(String(120), nullable=False)
-    topic_name = Column(String(140), nullable=False)
+    student_class = Column(String(100), default="")
+    topic_name = Column(String(150), default="General Topic")
     question = Column(Text, nullable=False)
     teacher_reply = Column(Text, default="")
     replied_by = Column(String(120), default="")
-    status = Column(String(30), default="Open")
+    status = Column(String(30), default="Open")  # Open | Resolved
     created_at = Column(String(60), default=now_ist_str)
 
+    lecture = relationship("LiveLecture", back_populates="doubts")
 
-class CampusNotice(Base):
-    __tablename__ = "campus_notices"
+
+class CampusEventPhoto(Base):
+    __tablename__ = "campus_event_photos"
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    title = Column(String(200), nullable=False)
-    category = Column(String(60), default="General")
-    description = Column(Text, nullable=False)
-    file_url = Column(String(255), default="")
-    badge = Column(String(30), default="NEW")
-    posted_by = Column(String(120), default="Admin Office")
+    title = Column(String(160), nullable=False)
+    tag = Column(String(80), default="Campus Event")
+    description = Column(Text, default="")
+    image_url = Column(String(400), nullable=False)
+    featured_in_hero = Column(Boolean, default=False)
+    uploaded_by = Column(String(120), default="Admin")
     created_at = Column(String(60), default=now_ist_str)
 
 
@@ -112,8 +129,23 @@ class AcademicCalendarEvent(Base):
     id = Column(Integer, primary_key=True, index=True)
     event_date = Column(String(60), nullable=False)
     title = Column(String(180), nullable=False)
-    event_type = Column(String(50), default="Event")
+    event_type = Column(String(60), default="Academic")
     details = Column(Text, default="")
+    created_at = Column(String(60), default=now_ist_str)
+
+
+class CampusNotice(Base):
+    __tablename__ = "campus_notices"
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(200), nullable=False)
+    category = Column(String(60), default="General")  # SPPU Exam | Admission | Scholarship | General
+    description = Column(Text, nullable=False)
+    file_url = Column(String(255), default="")
+    badge = Column(String(30), default="NEW")
+    posted_by = Column(String(120), default="Admin Office")
+    created_at = Column(String(60), default=now_ist_str)
 
 
 class StudyMaterial(Base):
@@ -124,24 +156,11 @@ class StudyMaterial(Base):
     title = Column(String(180), nullable=False)
     department = Column(String(100), nullable=False)
     course_year = Column(String(80), nullable=False)
-    subject = Column(String(120), nullable=False)
-    resource_link = Column(String(255), nullable=False)
+    subject = Column(String(140), nullable=False)
+    resource_link = Column(String(400), nullable=False)
     notes_summary = Column(Text, default="")
+    faculty_name = Column(String(120), nullable=True)
     uploaded_by = Column(String(120), default="Faculty")
-    created_at = Column(String(60), default=now_ist_str)
-
-
-class CampusEventPhoto(Base):
-    __tablename__ = "campus_event_photos"
-    __table_args__ = {"extend_existing": True}
-
-    id = Column(Integer, primary_key=True, index=True)
-    title = Column(String(180), nullable=False)
-    tag = Column(String(80), default="Campus Life")
-    description = Column(Text, default="")
-    image_url = Column(String(255), nullable=False)
-    featured_in_hero = Column(Boolean, default=False)
-    uploaded_by = Column(String(120), default="Admin")
     created_at = Column(String(60), default=now_ist_str)
 
 
@@ -150,14 +169,15 @@ class AttendanceRecord(Base):
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    student_roll = Column(String(50), index=True, nullable=False)
+    student_roll = Column(String(50), nullable=False, index=True)
     student_name = Column(String(120), nullable=False)
     department = Column(String(100), nullable=False)
-    course_class = Column(String(120), nullable=False)
-    subject = Column(String(140), nullable=False)
-    attendance_date = Column(String(40), nullable=False)
+    course_class = Column(String(100), nullable=False)
+    subject = Column(String(150), nullable=False)
+    attendance_date = Column(String(50), nullable=False)
     status = Column(String(20), default="Present")  # Present | Absent
-    marked_by = Column(String(120), default="Faculty")
+    marked_by = Column(String(120), nullable=False)
+    created_at = Column(String(60), default=now_ist_str)
 
 
 class StudentMark(Base):
@@ -165,15 +185,16 @@ class StudentMark(Base):
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    student_roll = Column(String(50), index=True, nullable=False)
+    student_roll = Column(String(50), nullable=False, index=True)
     student_name = Column(String(120), nullable=False)
     department = Column(String(100), nullable=False)
-    course_class = Column(String(120), nullable=False)
-    subject = Column(String(140), nullable=False)
-    exam_type = Column(String(60), default="Internal / Practical")
+    course_class = Column(String(100), nullable=False)
+    subject = Column(String(150), nullable=False)
+    exam_type = Column(String(80), default="Internal Assessment")
     marks_obtained = Column(Float, nullable=False)
     max_marks = Column(Float, default=50.0)
-    graded_by = Column(String(120), default="Faculty")
+    graded_by = Column(String(120), nullable=False)
+    created_at = Column(String(60), default=now_ist_str)
 
 
 class AssignmentItem(Base):
@@ -183,19 +204,22 @@ class AssignmentItem(Base):
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(180), nullable=False)
     department = Column(String(100), nullable=False)
-    course_class = Column(String(120), nullable=False)
-    subject = Column(String(140), nullable=False)
+    course_class = Column(String(100), nullable=False)
+    subject = Column(String(150), nullable=False)
     due_date = Column(String(50), nullable=False)
     description = Column(Text, default="")
-    created_by = Column(String(120), default="Faculty")
+    created_by = Column(String(120), nullable=False)
+    created_at = Column(String(60), default=now_ist_str)
 
-class AcademicClass(Base):
-    __tablename__ = "academic_classes"
+
+class PasswordResetOtp(Base):
+    __tablename__ = "password_reset_otps"
     __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(80), unique=True, index=True, nullable=False)  # e.g., "1st Std", "10th Std", "FY"
-    sort_order = Column(Integer, default=100)
-    department = Column(String(100), default="General")
-    created_by = Column(String(120), default="Admin")
-    
+    email = Column(String(150), index=True, nullable=False)
+    phone = Column(String(20), nullable=False)
+    otp_code = Column(String(10), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used = Column(Boolean, default=False)
+    created_at = Column(String(60), default=now_ist_str)
