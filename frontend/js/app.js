@@ -8,6 +8,7 @@ let cachedStudentAcademics = null;
 let cachedStudentLectures = [];
 let academicClassesCache = [];
 let facultyCategoriesCache = [];
+let chatHistory = [];
 
 let cachedFacultyStudents = [];
 let cachedFacultySubmissions = [];
@@ -104,16 +105,42 @@ function showForgotPasswordBox() {
 function toggleChatDrawer(open) {
   const drawer = document.getElementById("bg-ai-drawer");
   const backdrop = document.getElementById("bg-ai-backdrop");
+  const fab = document.getElementById("bg-ai-fab");
   const statusEl = document.getElementById("bg-ai-status");
   if (!drawer) return;
 
   const shouldOpen = typeof open === "boolean" ? open : drawer.classList.contains("hidden");
   drawer.classList.toggle("hidden", !shouldOpen);
   if (backdrop) backdrop.classList.toggle("hidden", !shouldOpen);
+  if (fab) fab.classList.toggle("hidden", shouldOpen);
 
   if (shouldOpen) {
     if (statusEl) statusEl.textContent = "BG-AI Assistant open • Ask anything about BGC Sangvi";
     setTimeout(() => document.getElementById("chat-input")?.focus(), 50);
+  }
+}
+
+function clearChatHistory() {
+  chatHistory = [];
+  const box = document.getElementById("chat-messages");
+  if (box) {
+    box.innerHTML = `<div class="chat-msg bot">Namaskar! Ask me about Baburaoji Gholap College admissions, courses, scholarships, or exam schedules in English, Hindi, or Marathi.</div>`;
+  }
+}
+
+function executeAiAction(action) {
+  if (!action || !action.type) return;
+  if (action.type === "open_login") {
+    toggleChatDrawer(false);
+    openLoginModal();
+    return;
+  }
+  if (action.type === "scroll_section" && action.target) {
+    backToHome();
+    toggleChatDrawer(false);
+    setTimeout(() => {
+      document.getElementById(action.target)?.scrollIntoView({ behavior: "smooth" });
+    }, 80);
   }
 }
 
@@ -1641,12 +1668,26 @@ async function adminDeleteEvent(id) {
   await refreshAdminWorkspace();
 }
 
-async function appendChatMessage(text, sender = "bot") {
+function appendChatMessage(text, sender = "bot", action = null) {
   const box = document.getElementById("chat-messages");
   if (!box) return;
   const div = document.createElement("div");
   div.className = `chat-msg ${sender}`;
-  div.textContent = text;
+
+  const textNode = document.createElement("div");
+  textNode.textContent = text;
+  div.appendChild(textNode);
+
+  if (sender === "bot" && action && action.type && action.label) {
+    const actBtn = document.createElement("button");
+    actBtn.type = "button";
+    actBtn.className = "btn btn-gold btn-sm";
+    actBtn.style.marginTop = "8px";
+    actBtn.textContent = `→ ${action.label}`;
+    actBtn.onclick = () => executeAiAction(action);
+    div.appendChild(actBtn);
+  }
+
   box.appendChild(div);
   box.scrollTop = box.scrollHeight;
 }
@@ -1654,13 +1695,17 @@ async function appendChatMessage(text, sender = "bot") {
 async function sendQuickPrompt(prompt) {
   toggleChatDrawer(true);
   appendChatMessage(prompt, "user");
+  chatHistory.push({ role: "user", text: prompt });
+
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: prompt, history: [] })
+    body: JSON.stringify({ message: prompt, history: chatHistory.slice(-6) })
   });
   const data = await safeJson(res);
-  appendChatMessage(data.reply || data.response || "Please contact BGC office for details.", "bot");
+  const replyText = data.reply || data.response || "Please contact BGC office for details.";
+  chatHistory.push({ role: "bot", text: replyText });
+  appendChatMessage(replyText, "bot", data.action || null);
 }
 
 async function sendChatMessage(e) {
@@ -1670,13 +1715,17 @@ async function sendChatMessage(e) {
   if (!text) return;
   inp.value = "";
   appendChatMessage(text, "user");
+  chatHistory.push({ role: "user", text });
+
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: text, history: [] })
+    body: JSON.stringify({ message: text, history: chatHistory.slice(-6) })
   });
   const data = await safeJson(res);
-  appendChatMessage(data.reply || data.response || "Unable to respond right now.", "bot");
+  const replyText = data.reply || data.response || "Unable to respond right now.";
+  chatHistory.push({ role: "bot", text: replyText });
+  appendChatMessage(replyText, "bot", data.action || null);
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
