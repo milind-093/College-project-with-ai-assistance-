@@ -27,6 +27,10 @@ if "StaffUser" not in Base.registry._class_registry:
         created_at = Column(String(60), default=now_ist_str)
 else:
     StaffUser = Base.registry._class_registry["StaffUser"]
+    if not hasattr(StaffUser, "is_active"):
+        StaffUser.is_active = Column(Boolean, default=True)
+    if not hasattr(StaffUser, "faculty_category"):
+        StaffUser.faculty_category = Column(String(100), default="Assistant Professor")
 
 
 if "FacultyCategory" not in Base.registry._class_registry:
