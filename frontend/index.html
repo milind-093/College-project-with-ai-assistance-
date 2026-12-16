@@ -455,14 +455,14 @@
     <div class="modal-card">
       <button type="button" class="modal-close" onclick="closeLoginModal()">✕</button>
       <div id="login-form-box">
-        <h3>Unified Campus Login</h3>
-        <p class="muted-text">Staff / Admin: enter Email &amp; Password • Student: enter Roll ID &amp; Mobile</p>
+        <h3>Campus Portal Login</h3>
+        <p class="muted-text">Faculty &amp; Admin use Email &amp; Password • Students use Roll ID &amp; Mobile</p>
         <form class="form-grid" onsubmit="submitUnifiedLogin(event)">
           <input id="login-identifier" required placeholder="Email (admin@bgc.edu.in) or Roll ID" />
           <input id="login-secret" type="password" required placeholder="Password or Registered Mobile" />
           <button type="submit" class="btn btn-purple">Sign In</button>
         </form>
-        <button type="button" class="link-btn" onclick="showForgotPasswordBox()">Staff Forgot Password? Real-Time OTP Reset</button>
+        <button type="button" class="link-btn" onclick="showForgotPasswordBox()">Forgot Password? Reset with OTP</button>
       </div>
 
       <div id="forgot-password-box" class="hidden">
