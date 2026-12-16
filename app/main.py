@@ -21,6 +21,7 @@ from app.auth import (
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import (
     AcademicCalendarEvent,
+    AcademicClass,
     AdmissionInquiry,
     AssignmentItem,
     AttendanceRecord,
@@ -38,6 +39,7 @@ from app.schemas import (
     AttendanceCreate,
     CalendarCreate,
     ChatRequest,
+    ClassCreate,
     DoubtCreate,
     DoubtReply,
     ForgotPasswordOtpRequest,
@@ -57,7 +59,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.2.4",
+    version="9.3.0",
 )
 
 app.add_middleware(
@@ -84,7 +86,7 @@ def _ensure_missing_columns() -> None:
             ("ref_code", "VARCHAR(40)"),
             ("roll_number", "VARCHAR(50)"),
             ("dept_code", "VARCHAR(20) DEFAULT 'GEN'"),
-            ("class_year", "VARCHAR(20) DEFAULT 'FY'"),
+            ("class_year", "VARCHAR(80) DEFAULT 'FY'"),
             ("admin_remark", "VARCHAR(255) DEFAULT ''"),
         ],
         "campus_notices": [
@@ -146,10 +148,37 @@ def _ensure_missing_columns() -> None:
             pass
 
 
+def _seed_default_classes(db: Session, created_by: str = "System") -> None:
+    defaults = [
+        ("1st Std", 1),
+        ("2nd Std", 2),
+        ("3rd Std", 3),
+        ("4th Std", 4),
+        ("5th Std", 5),
+        ("6th Std", 6),
+        ("7th Std", 7),
+        ("8th Std", 8),
+        ("9th Std", 9),
+        ("10th Std", 10),
+        ("FY", 11),
+        ("SY", 12),
+        ("TY", 13),
+    ]
+    existing = {c.name.lower() for c in db.query(AcademicClass).all()}
+    added = False
+    for label, order in defaults:
+        if label.lower() not in existing:
+            db.add(AcademicClass(name=label, sort_order=order, department="General", created_by=created_by))
+            added = True
+    if added:
+        db.commit()
+
+
 def _seed_initial_data(db: Session) -> None:
     Base.metadata.create_all(bind=engine)
     _ensure_missing_columns()
     seed_default_knowledge(db)
+    _seed_default_classes(db)
 
     if db.query(StaffUser).count() == 0:
         db.add_all([
@@ -396,7 +425,22 @@ def require_admin(user: StaffUser = Depends(get_current_staff)) -> StaffUser:
     return user
 
 
-# ==================== AUTH & PUBLIC ENDPOINTS ====================
+# ==================== PUBLIC CLASSES & AUTH ENDPOINTS ====================
+
+@app.get("/api/classes")
+def list_classes(db: Session = Depends(get_db)):
+    rows = db.query(AcademicClass).order_by(AcademicClass.sort_order.asc(), AcademicClass.id.asc()).all()
+    return [
+        {
+            "id": c.id,
+            "name": c.name,
+            "sort_order": c.sort_order,
+            "department": c.department,
+            "created_by": c.created_by,
+        }
+        for c in rows
+    ]
+
 
 @app.post("/api/unified-login")
 def unified_login(payload: UnifiedLoginRequest, db: Session = Depends(get_db)):
@@ -601,7 +645,7 @@ def create_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
         phone=payload.phone.strip(),
         department=payload.department.strip(),
         dept_code=(payload.dept_code or "GEN").strip().upper(),
-        class_year=(payload.class_year or "FY").strip().upper(),
+        class_year=(payload.class_year or "1st Std").strip(),
         program=payload.program.strip(),
         previous_percentage=(payload.previous_percentage or "").strip(),
         message=(payload.message or "").strip(),
@@ -926,6 +970,41 @@ def staff_create_notice(payload: NoticeCreate, user: StaffUser = Depends(get_cur
 
 # ==================== ADMIN ENDPOINTS ====================
 
+@app.post("/api/admin/classes")
+def admin_create_class(payload: ClassCreate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    clean_name = payload.name.strip()
+    existing = db.query(AcademicClass).filter(AcademicClass.name.ilike(clean_name)).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Class / Standard already exists")
+    row = AcademicClass(
+        name=clean_name,
+        sort_order=payload.sort_order if payload.sort_order is not None else 100,
+        department=(payload.department or "General").strip(),
+        created_by=user.full_name,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "name": row.name}
+
+
+@app.post("/api/admin/classes/seed-1-to-10")
+def admin_seed_1_to_10(user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    _seed_default_classes(db, created_by=user.full_name)
+    classes = db.query(AcademicClass).order_by(AcademicClass.sort_order.asc(), AcademicClass.id.asc()).all()
+    return {"total": len(classes), "classes": [c.name for c in classes]}
+
+
+@app.delete("/api/admin/classes/{class_id}")
+def admin_delete_class(class_id: int, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    row = db.query(AcademicClass).filter(AcademicClass.id == class_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Class not found")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True}
+
+
 @app.get("/api/admin/overview")
 def admin_overview(user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
     total_admitted = db.query(AdmissionInquiry).filter(AdmissionInquiry.status == "Admitted").count()
@@ -1041,13 +1120,14 @@ def admin_update_inquiry(inquiry_id: int, payload: InquiryStatusUpdate, user: St
         raise HTTPException(status_code=404, detail="Inquiry not found")
 
     if payload.class_year and payload.class_year.strip():
-        row.class_year = payload.class_year.strip().upper()
+        row.class_year = payload.class_year.strip()
     if payload.admin_remark is not None:
         row.admin_remark = payload.admin_remark.strip()
 
     row.status = payload.status.strip()
     if row.status == "Admitted" and not row.roll_number:
-        row.roll_number = f"BGC-{row.dept_code}-{row.class_year}-2026-{row.id:02d}"
+        code_part = "".join(ch for ch in row.class_year.upper() if ch.isalnum())[:6] or "CLS"
+        row.roll_number = f"BGC-{row.dept_code}-{code_part}-2026-{row.id:02d}"
 
     db.commit()
     db.refresh(row)
