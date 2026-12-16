@@ -502,15 +502,30 @@
     </div>
   </div>
 
+  <!-- FLOATING BG-AI LAUNCH BUTTON -->
+  <button
+    type="button"
+    id="bg-ai-fab"
+    aria-label="Open BG-AI Assistant"
+    onclick="toggleChatDrawer(true)"
+    style="position:fixed;right:20px;bottom:20px;z-index:1100;background:linear-gradient(135deg,#4C1D95,#6D28D9);color:#FFFFFF;border:2px solid #F59E0B;border-radius:999px;padding:12px 18px;font-weight:700;font-size:14px;box-shadow:0 10px 25px rgba(24,14,52,0.35);cursor:pointer;display:flex;align-items:center;gap:8px;"
+  >
+    <span>💬</span>
+    <span>Ask BG-AI</span>
+  </button>
+
   <!-- BG-AI CENTER POPUP MODAL -->
   <div id="bg-ai-backdrop" class="chat-backdrop hidden" onclick="toggleChatDrawer(false)"></div>
   <div id="bg-ai-drawer" class="chat-drawer hidden" role="dialog" aria-modal="true" aria-label="BG-AI Campus Assistant">
     <div class="chat-header">
       <div>
         <strong>BG-AI Campus Assistant</strong>
-        <div class="chat-sub">EN / हिंदी / मराठी • Live Campus Helpdesk</div>
+        <div class="chat-sub">EN / हिंदी / मराठी • Live Campus &amp; Portal Guide</div>
       </div>
-      <button type="button" class="btn btn-sm btn-outline-light" onclick="toggleChatDrawer(false)">✕</button>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="btn btn-sm btn-outline-light" onclick="clearChatHistory()">Clear</button>
+        <button type="button" class="btn btn-sm btn-outline-light" onclick="toggleChatDrawer(false)">✕</button>
+      </div>
     </div>
     <div id="bg-ai-status" class="chat-status-bar">Popup opened • Type your question below or tap a quick topic</div>
     <div id="chat-messages" class="chat-messages">
@@ -518,7 +533,7 @@
     </div>
     <div class="chat-quick-chips">
       <button type="button" class="chip" onclick="sendQuickPrompt('What documents are required for admission?')">Admission Docs</button>
-      <button type="button" class="chip" onclick="sendQuickPrompt('Tell me about MahaDBT and EBC scholarships')">Scholarships</button>
+      <button type="button" class="chip" onclick="sendQuickPrompt('Track my admission status')">Track Status</button>
       <button type="button" class="chip" onclick="sendQuickPrompt('कॉलेज के कोर्सेस की जानकारी हिंदी में दें')">हिंदी</button>
       <button type="button" class="chip" onclick="sendQuickPrompt('प्रवेश प्रक्रियेबद्दल माहिती मराठीत सांगा')">मराठी</button>
     </div>
