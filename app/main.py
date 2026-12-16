@@ -27,6 +27,7 @@ from app.models import (
     AttendanceRecord,
     CampusEventPhoto,
     CampusNotice,
+    FacultyCategory,
     LectureDoubt,
     LiveLecture,
     StaffUser,
@@ -42,6 +43,7 @@ from app.schemas import (
     ClassCreate,
     DoubtCreate,
     DoubtReply,
+    FacultyCategoryCreate,
     ForgotPasswordOtpRequest,
     ForgotPasswordVerifyResetRequest,
     InquiryCreate,
@@ -59,7 +61,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.3.0",
+    version="9.5.0",
 )
 
 app.add_middleware(
@@ -81,12 +83,13 @@ def _ensure_missing_columns() -> None:
     table_column_patches = {
         "staff_users": [
             ("is_active", "BOOLEAN DEFAULT TRUE"),
+            ("faculty_category", "VARCHAR(100) DEFAULT 'Assistant Professor'"),
         ],
         "admission_inquiries": [
             ("ref_code", "VARCHAR(40)"),
             ("roll_number", "VARCHAR(50)"),
             ("dept_code", "VARCHAR(20) DEFAULT 'GEN'"),
-            ("class_year", "VARCHAR(80) DEFAULT 'FY'"),
+            ("class_year", "VARCHAR(80) DEFAULT '1st Std'"),
             ("admin_remark", "VARCHAR(255) DEFAULT ''"),
         ],
         "campus_notices": [
@@ -98,6 +101,13 @@ def _ensure_missing_columns() -> None:
         ],
         "study_materials": [
             ("uploaded_by", "VARCHAR(120) DEFAULT 'Faculty'"),
+        ],
+        "academic_classes": [
+            ("subject", "VARCHAR(140) DEFAULT 'General Science & Mathematics'"),
+            ("teacher_screen", "VARCHAR(120) DEFAULT 'Live Classroom, Attendance & Doubts'"),
+            ("sort_order", "INTEGER DEFAULT 100"),
+            ("department", "VARCHAR(100) DEFAULT 'General'"),
+            ("created_by", "VARCHAR(120) DEFAULT 'Admin'"),
         ],
     }
 
@@ -150,25 +160,51 @@ def _ensure_missing_columns() -> None:
 
 def _seed_default_classes(db: Session, created_by: str = "System") -> None:
     defaults = [
-        ("1st Std", 1),
-        ("2nd Std", 2),
-        ("3rd Std", 3),
-        ("4th Std", 4),
-        ("5th Std", 5),
-        ("6th Std", 6),
-        ("7th Std", 7),
-        ("8th Std", 8),
-        ("9th Std", 9),
-        ("10th Std", 10),
-        ("FY", 11),
-        ("SY", 12),
-        ("TY", 13),
+        ("1st Std", "English, Marathi & Basic Math", "Primary Classroom & Attendance", 1),
+        ("2nd Std", "English, Marathi & Number Sense", "Primary Classroom & Attendance", 2),
+        ("3rd Std", "Environmental Studies & Math", "Primary Classroom & Activity Log", 3),
+        ("4th Std", "General Science & Mathematics", "Primary Classroom & Assignments", 4),
+        ("5th Std", "Science, Math & Social Studies", "Upper Primary Classroom & Quiz", 5),
+        ("6th Std", "General Science, Maths & Geography", "Middle School Lab & Attendance", 6),
+        ("7th Std", "Science, Algebra & Geometry", "Middle School Lab & Assignments", 7),
+        ("8th Std", "General Science, Maths & Civics", "Middle School Lab & Marks Entry", 8),
+        ("9th Std", "Science & Technology, Maths-I & II", "High School Practical & Doubt Room", 9),
+        ("10th Std", "SSC Board Science, Maths & Board Prep", "Board Prep Live Room & Marks", 10),
     ]
     existing = {c.name.lower() for c in db.query(AcademicClass).all()}
     added = False
-    for label, order in defaults:
+    for label, subj, screen_mode, order in defaults:
         if label.lower() not in existing:
-            db.add(AcademicClass(name=label, sort_order=order, department="General", created_by=created_by))
+            db.add(
+                AcademicClass(
+                    name=label,
+                    subject=subj,
+                    teacher_screen=screen_mode,
+                    sort_order=order,
+                    department="General",
+                    created_by=created_by,
+                )
+            )
+            added = True
+    if added:
+        db.commit()
+
+
+def _seed_default_faculty_categories(db: Session, created_by: str = "System") -> None:
+    defaults = [
+        ("HOD (Head of Department)", "Department head & academic lead"),
+        ("Assistant Professor", "Regular / NEP teaching faculty"),
+        ("Associate Professor", "Senior teaching & research faculty"),
+        ("Professor", "Senior professor & research guide"),
+        ("Lab Instructor / Demonstrator", "Practical lab & technical demonstration staff"),
+        ("Visiting / Guest Faculty", "Subject specialist & visiting lecturer"),
+        ("Placement & Exam Coordinator", "Academic coordination & student cell"),
+    ]
+    existing = {c.name.lower() for c in db.query(FacultyCategory).all()}
+    added = False
+    for name, desc in defaults:
+        if name.lower() not in existing:
+            db.add(FacultyCategory(name=name, description=desc, created_by=created_by))
             added = True
     if added:
         db.commit()
@@ -179,6 +215,7 @@ def _seed_initial_data(db: Session) -> None:
     _ensure_missing_columns()
     seed_default_knowledge(db)
     _seed_default_classes(db)
+    _seed_default_faculty_categories(db)
 
     if db.query(StaffUser).count() == 0:
         db.add_all([
@@ -188,6 +225,7 @@ def _seed_initial_data(db: Session) -> None:
                 phone="9823010001",
                 password_hash=hash_password("Admin@BGC2026"),
                 role="admin",
+                faculty_category="HOD (Head of Department)",
                 department="Central Administration",
             ),
             StaffUser(
@@ -196,6 +234,7 @@ def _seed_initial_data(db: Session) -> None:
                 phone="9823010002",
                 password_hash=hash_password("Faculty@BGC2026"),
                 role="faculty",
+                faculty_category="Assistant Professor",
                 department="Computer Science",
             ),
             StaffUser(
@@ -204,6 +243,7 @@ def _seed_initial_data(db: Session) -> None:
                 phone="9823010003",
                 password_hash=hash_password("Faculty@BGC2026"),
                 role="faculty",
+                faculty_category="Associate Professor",
                 department="Commerce",
             ),
         ])
@@ -425,7 +465,7 @@ def require_admin(user: StaffUser = Depends(get_current_staff)) -> StaffUser:
     return user
 
 
-# ==================== PUBLIC CLASSES & AUTH ENDPOINTS ====================
+# ==================== PUBLIC CLASSES, CATEGORIES & AUTH ====================
 
 @app.get("/api/classes")
 def list_classes(db: Session = Depends(get_db)):
@@ -434,11 +474,27 @@ def list_classes(db: Session = Depends(get_db)):
         {
             "id": c.id,
             "name": c.name,
+            "subject": c.subject,
+            "teacher_screen": c.teacher_screen,
             "sort_order": c.sort_order,
             "department": c.department,
             "created_by": c.created_by,
         }
         for c in rows
+    ]
+
+
+@app.get("/api/faculty-categories")
+def list_faculty_categories(db: Session = Depends(get_db)):
+    rows = db.query(FacultyCategory).order_by(FacultyCategory.id.asc()).all()
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "description": r.description,
+            "created_by": r.created_by,
+        }
+        for r in rows
     ]
 
 
@@ -460,6 +516,7 @@ def unified_login(payload: UnifiedLoginRequest, db: Session = Depends(get_db)):
                 "full_name": staff.full_name,
                 "email": staff.email,
                 "role": staff.role,
+                "faculty_category": staff.faculty_category or "Assistant Professor",
                 "department": staff.department,
             },
         }
@@ -978,6 +1035,8 @@ def admin_create_class(payload: ClassCreate, user: StaffUser = Depends(require_a
         raise HTTPException(status_code=400, detail="Class / Standard already exists")
     row = AcademicClass(
         name=clean_name,
+        subject=(payload.subject or "General Science & Mathematics").strip(),
+        teacher_screen=(payload.teacher_screen or "Live Classroom, Attendance & Doubts").strip(),
         sort_order=payload.sort_order if payload.sort_order is not None else 100,
         department=(payload.department or "General").strip(),
         created_by=user.full_name,
@@ -985,7 +1044,12 @@ def admin_create_class(payload: ClassCreate, user: StaffUser = Depends(require_a
     db.add(row)
     db.commit()
     db.refresh(row)
-    return {"id": row.id, "name": row.name}
+    return {
+        "id": row.id,
+        "name": row.name,
+        "subject": row.subject,
+        "teacher_screen": row.teacher_screen,
+    }
 
 
 @app.post("/api/admin/classes/seed-1-to-10")
@@ -1000,6 +1064,32 @@ def admin_delete_class(class_id: int, user: StaffUser = Depends(require_admin), 
     row = db.query(AcademicClass).filter(AcademicClass.id == class_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Class not found")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True}
+
+
+@app.post("/api/admin/faculty-categories")
+def admin_create_faculty_category(payload: FacultyCategoryCreate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    clean = payload.name.strip()
+    if db.query(FacultyCategory).filter(FacultyCategory.name.ilike(clean)).first():
+        raise HTTPException(status_code=400, detail="Faculty category already exists")
+    row = FacultyCategory(
+        name=clean,
+        description=(payload.description or "Teaching & Academic Faculty").strip(),
+        created_by=user.full_name,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "name": row.name, "description": row.description}
+
+
+@app.delete("/api/admin/faculty-categories/{cat_id}")
+def admin_delete_faculty_category(cat_id: int, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    row = db.query(FacultyCategory).filter(FacultyCategory.id == cat_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Faculty category not found")
     db.delete(row)
     db.commit()
     return {"deleted": True}
@@ -1029,6 +1119,7 @@ def admin_list_staff(user: StaffUser = Depends(require_admin), db: Session = Dep
             "email": u.email,
             "phone": u.phone,
             "role": u.role,
+            "faculty_category": u.faculty_category or "Assistant Professor",
             "department": u.department,
             "is_active": u.is_active,
         }
@@ -1047,12 +1138,13 @@ def admin_create_staff(payload: StaffCreate, user: StaffUser = Depends(require_a
         phone=payload.phone.strip(),
         password_hash=hash_password(payload.password),
         role=payload.role.strip().lower(),
+        faculty_category=(payload.faculty_category or "Assistant Professor").strip(),
         department=payload.department.strip(),
     )
     db.add(staff)
     db.commit()
     db.refresh(staff)
-    return {"id": staff.id, "email": staff.email}
+    return {"id": staff.id, "email": staff.email, "faculty_category": staff.faculty_category}
 
 
 @app.patch("/api/admin/staff/{staff_id}/password")
