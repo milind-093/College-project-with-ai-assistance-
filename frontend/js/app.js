@@ -8,7 +8,50 @@ let cachedStudentLectures = [];
 let academicClassesCache = [];
 let facultyCategoriesCache = [];
 
+const FALLBACK_CLASSES = [
+  { id: 1, name: "1st Std", subject: "English, Marathi & Basic Math", teacher_screen: "Primary Classroom & Attendance", sort_order: 1 },
+  { id: 2, name: "2nd Std", subject: "English, Marathi & Number Sense", teacher_screen: "Primary Classroom & Attendance", sort_order: 2 },
+  { id: 3, name: "3rd Std", subject: "Environmental Studies & Math", teacher_screen: "Primary Classroom & Activity Log", sort_order: 3 },
+  { id: 4, name: "4th Std", subject: "General Science & Mathematics", teacher_screen: "Primary Classroom & Assignments", sort_order: 4 },
+  { id: 5, name: "5th Std", subject: "Science, Math & Social Studies", teacher_screen: "Upper Primary Classroom & Quiz", sort_order: 5 },
+  { id: 6, name: "6th Std", subject: "General Science, Maths & Geography", teacher_screen: "Middle School Lab & Attendance", sort_order: 6 },
+  { id: 7, name: "7th Std", subject: "Science, Algebra & Geometry", teacher_screen: "Middle School Lab & Assignments", sort_order: 7 },
+  { id: 8, name: "8th Std", subject: "General Science, Maths & Civics", teacher_screen: "Middle School Lab & Marks Entry", sort_order: 8 },
+  { id: 9, name: "9th Std", subject: "Science & Technology, Maths-I & II", teacher_screen: "High School Practical & Doubt Room", sort_order: 9 },
+  { id: 10, name: "10th Std", subject: "SSC Board Science, Maths & Board Prep", teacher_screen: "Board Prep Live Room & Marks", sort_order: 10 }
+];
+
+const FALLBACK_FACULTY_CATEGORIES = [
+  { id: 1, name: "HOD (Head of Department)", description: "Department head & academic lead" },
+  { id: 2, name: "Assistant Professor", description: "Regular / NEP teaching faculty" },
+  { id: 3, name: "Associate Professor", description: "Senior teaching & research faculty" },
+  { id: 4, name: "Professor", description: "Senior professor & research guide" },
+  { id: 5, name: "Lab Instructor / Demonstrator", description: "Practical lab & technical demonstration staff" },
+  { id: 6, name: "Visiting / Guest Faculty", description: "Subject specialist & visiting lecturer" }
+];
+
+async function safeJson(res) {
+  try {
+    return await res.json();
+  } catch {
+    return {};
+  }
+}
+
+function setLoginError(msg = "") {
+  let errEl = document.getElementById("login-error-msg");
+  const formBox = document.getElementById("login-form-box");
+  if (!errEl && formBox) {
+    errEl = document.createElement("div");
+    errEl.id = "login-error-msg";
+    errEl.style.cssText = "color:#DC2626;font-size:12.5px;margin-top:8px;font-weight:600;";
+    formBox.appendChild(errEl);
+  }
+  if (errEl) errEl.textContent = msg;
+}
+
 function openLoginModal() {
+  setLoginError("");
   document.getElementById("login-modal")?.classList.remove("hidden");
   showLoginBox();
 }
@@ -23,6 +66,7 @@ function showLoginBox() {
 }
 
 function showForgotPasswordBox() {
+  setLoginError("");
   document.getElementById("login-form-box")?.classList.add("hidden");
   document.getElementById("forgot-password-box")?.classList.remove("hidden");
 }
@@ -104,81 +148,90 @@ async function openActiveWorkspace() {
 
 async function submitUnifiedLogin(e) {
   e.preventDefault();
+  setLoginError("");
   const identifier = document.getElementById("login-identifier").value.trim();
   const secret = document.getElementById("login-secret").value.trim();
-  const res = await fetch("/api/unified-login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier, secret })
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    alert(data.detail || "Login failed");
-    return;
+  try {
+    const res = await fetch("/api/unified-login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identifier, secret })
+    });
+    const data = await safeJson(res);
+    if (!res.ok) {
+      setLoginError(data.detail || `Login failed (${res.status}). Check credentials or server logs.`);
+      return;
+    }
+    closeLoginModal();
+    if (data.account_type === "staff") {
+      authToken = data.access_token;
+      currentUser = data.user;
+      currentStudent = null;
+      localStorage.setItem("bgc_token", authToken);
+      localStorage.setItem("bgc_user", JSON.stringify(currentUser));
+      localStorage.removeItem("bgc_student");
+    } else {
+      currentStudent = data.student;
+      currentUser = null;
+      authToken = "";
+      localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
+      localStorage.removeItem("bgc_user");
+      localStorage.removeItem("bgc_token");
+    }
+    renderHeaderControls();
+    await openActiveWorkspace();
+  } catch {
+    setLoginError("Unable to reach /api/unified-login. Please check if backend server is running.");
   }
-  closeLoginModal();
-  if (data.account_type === "staff") {
-    authToken = data.access_token;
-    currentUser = data.user;
-    currentStudent = null;
-    localStorage.setItem("bgc_token", authToken);
-    localStorage.setItem("bgc_user", JSON.stringify(currentUser));
-    localStorage.removeItem("bgc_student");
-  } else {
-    currentStudent = data.student;
-    currentUser = null;
-    authToken = "";
-    localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
-    localStorage.removeItem("bgc_user");
-    localStorage.removeItem("bgc_token");
-  }
-  renderHeaderControls();
-  await openActiveWorkspace();
 }
 
 async function requestStaffOtp(e) {
   e.preventDefault();
   const email = document.getElementById("otp-email").value.trim();
   const phone = document.getElementById("otp-phone").value.trim();
-  const res = await fetch("/api/auth/forgot-password/request-otp", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, phone })
-  });
-  const data = await res.json();
   const msg = document.getElementById("otp-status-msg");
-  if (!res.ok) {
-    msg.textContent = data.detail || "OTP request failed";
-    return;
+  try {
+    const res = await fetch("/api/auth/forgot-password/request-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, phone })
+    });
+    const data = await safeJson(res);
+    if (!res.ok) {
+      msg.textContent = data.detail || "OTP request failed";
+      return;
+    }
+    document.getElementById("verify-otp-form")?.classList.remove("hidden");
+    msg.textContent = data.message || (data.demo_otp ? `Demo OTP: ${data.demo_otp}` : "OTP sent");
+  } catch {
+    msg.textContent = "Network error while requesting OTP.";
   }
-  document.getElementById("verify-otp-form")?.classList.remove("hidden");
-  msg.textContent = data.message || (data.otp_demo ? `OTP: ${data.otp_demo}` : "OTP sent");
 }
 
 async function verifyOtpAndReset(e) {
   e.preventDefault();
-  const res = await fetch("/api/auth/forgot-password/verify-reset", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: document.getElementById("otp-email").value.trim(),
-      phone: document.getElementById("otp-phone").value.trim(),
-      otp: document.getElementById("otp-code").value.trim(),
-      new_password: document.getElementById("otp-new-pass").value.trim()
-    })
-  });
-  const data = await res.json();
   const msg = document.getElementById("otp-status-msg");
-  msg.textContent = res.ok ? (data.message || "Password reset successful!") : (data.detail || "Reset failed");
+  try {
+    const res = await fetch("/api/auth/forgot-password/verify-reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: document.getElementById("otp-email").value.trim(),
+        phone: document.getElementById("otp-phone").value.trim(),
+        otp: document.getElementById("otp-code").value.trim(),
+        new_password: document.getElementById("otp-new-pass").value.trim()
+      })
+    });
+    const data = await safeJson(res);
+    msg.textContent = res.ok ? (data.message || "Password reset successful!") : (data.detail || "Reset failed");
+  } catch {
+    msg.textContent = "Network error while resetting password.";
+  }
 }
 
 // ==================== CLASSES & FACULTY CATEGORIES ====================
 
-async function loadAcademicClasses() {
-  const res = await fetch("/api/classes");
-  if (!res.ok) return;
-  academicClassesCache = await res.json();
-
+function renderClassDropdownsAndList() {
   const optionsHtml = academicClassesCache
     .map(c => `<option value="${c.name}">${c.name} — ${c.subject}</option>`)
     .join("");
@@ -196,10 +249,25 @@ async function loadAcademicClasses() {
           <strong>${c.name}</strong> • <span>${c.subject}</span><br/>
           <small style="color:#6D28D9;">Teacher Screen: ${c.teacher_screen}</small>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteClass(${c.id})">Delete</button>
+        ${c.id ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteClass(${c.id})">Delete</button>` : ""}
       </div>
-    `).join("") || "<p style='font-size:12px;color:#64748B;'>No classes configured yet.</p>";
+    `).join("");
   }
+}
+
+async function loadAcademicClasses() {
+  try {
+    const res = await fetch("/api/classes");
+    if (res.ok) {
+      const rows = await safeJson(res);
+      academicClassesCache = Array.isArray(rows) && rows.length ? rows : FALLBACK_CLASSES;
+    } else {
+      academicClassesCache = FALLBACK_CLASSES;
+    }
+  } catch {
+    academicClassesCache = FALLBACK_CLASSES;
+  }
+  renderClassDropdownsAndList();
 }
 
 async function adminCreateClass(e) {
@@ -214,7 +282,7 @@ async function adminCreateClass(e) {
       sort_order: Number(document.getElementById("cls-order").value || 100)
     })
   });
-  const data = await res.json();
+  const data = await safeJson(res);
   if (!res.ok) {
     alert(data.detail || "Failed to save class");
     return;
@@ -228,9 +296,7 @@ async function adminSeed1To10() {
     method: "POST",
     headers: { Authorization: `Bearer ${authToken}` }
   });
-  if (res.ok) {
-    await loadAcademicClasses();
-  }
+  if (res.ok) await loadAcademicClasses();
 }
 
 async function adminDeleteClass(classId) {
@@ -241,11 +307,7 @@ async function adminDeleteClass(classId) {
   await loadAcademicClasses();
 }
 
-async function loadFacultyCategories() {
-  const res = await fetch("/api/faculty-categories");
-  if (!res.ok) return;
-  facultyCategoriesCache = await res.json();
-
+function renderFacultyCategoryDropdownAndList() {
   const sel = document.getElementById("staff-category");
   if (sel && facultyCategoriesCache.length) {
     sel.innerHTML = facultyCategoriesCache.map(r => `<option value="${r.name}">${r.name}</option>`).join("");
@@ -256,10 +318,25 @@ async function loadFacultyCategories() {
     listEl.innerHTML = facultyCategoriesCache.map(r => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
         <div><strong>${r.name}</strong><br/><small style="color:#64748B;">${r.description || ""}</small></div>
-        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteFacultyCategory(${r.id})">Delete</button>
+        ${r.id ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteFacultyCategory(${r.id})">Delete</button>` : ""}
       </div>
-    `).join("") || "<p style='font-size:12px;color:#64748B;'>No categories yet.</p>";
+    `).join("");
   }
+}
+
+async function loadFacultyCategories() {
+  try {
+    const res = await fetch("/api/faculty-categories");
+    if (res.ok) {
+      const rows = await safeJson(res);
+      facultyCategoriesCache = Array.isArray(rows) && rows.length ? rows : FALLBACK_FACULTY_CATEGORIES;
+    } else {
+      facultyCategoriesCache = FALLBACK_FACULTY_CATEGORIES;
+    }
+  } catch {
+    facultyCategoriesCache = FALLBACK_FACULTY_CATEGORIES;
+  }
+  renderFacultyCategoryDropdownAndList();
 }
 
 async function adminCreateFacultyCategory(e) {
@@ -272,7 +349,7 @@ async function adminCreateFacultyCategory(e) {
       description: document.getElementById("fcat-desc").value.trim()
     })
   });
-  const data = await res.json();
+  const data = await safeJson(res);
   if (!res.ok) {
     alert(data.detail || "Failed to add faculty category");
     return;
@@ -294,7 +371,8 @@ async function adminDeleteFacultyCategory(catId) {
 async function loadEvents() {
   const res = await fetch("/api/events");
   if (!res.ok) return;
-  const rows = await res.json();
+  const rows = await safeJson(res);
+  if (!Array.isArray(rows) || !rows.length) return;
   const hero = rows.find(r => r.featured_in_hero) || rows[0];
   if (hero) {
     const banner = document.getElementById("hero-banner");
@@ -329,9 +407,9 @@ async function loadEvents() {
 async function loadCalendar() {
   const res = await fetch("/api/calendar");
   if (!res.ok) return;
-  const rows = await res.json();
+  const rows = await safeJson(res);
   const el = document.getElementById("calendar-list");
-  if (el) {
+  if (el && Array.isArray(rows)) {
     el.innerHTML = rows.map(c => `
       <div class="list-item">
         <strong>${c.event_date} • ${c.event_type}</strong>
@@ -347,9 +425,9 @@ async function loadNotices(category = "ALL") {
   const q = category === "ALL" ? "" : `?category=${encodeURIComponent(category)}`;
   const res = await fetch(`/api/notices${q}`);
   if (!res.ok) return;
-  const rows = await res.json();
+  const rows = await safeJson(res);
   const el = document.getElementById("notices-list");
-  if (el) {
+  if (el && Array.isArray(rows)) {
     el.innerHTML = rows.map(n => `
       <div class="info-card">
         <span class="tag-pill">${n.category} • ${n.badge || "NEW"}</span>
@@ -371,7 +449,7 @@ async function trackAdmissionStatus() {
   const box = document.getElementById("track-result");
   if (!q) return;
   const res = await fetch(`/api/admissions/track?q=${encodeURIComponent(q)}`);
-  const data = await res.json();
+  const data = await safeJson(res);
   if (!res.ok) {
     box.innerHTML = `<span style="color:#DC2626;">${data.detail || "Not found"}</span>`;
     return;
@@ -400,7 +478,7 @@ async function submitInquiry(e) {
       message: document.getElementById("inq-msg").value.trim()
     })
   });
-  const data = await res.json();
+  const data = await safeJson(res);
   const fb = document.getElementById("inquiry-feedback");
   if (res.ok) {
     e.target.reset();
@@ -421,8 +499,8 @@ async function refreshStudentWorkspace() {
     fetch(`/api/student/academics?roll_id=${encodeURIComponent(currentStudent.roll_id)}`),
     fetch(`/api/lectures?department=${encodeURIComponent(currentStudent.department)}`)
   ]);
-  if (acadRes.ok) cachedStudentAcademics = await acadRes.json();
-  if (lecRes.ok) cachedStudentLectures = await lecRes.json();
+  if (acadRes.ok) cachedStudentAcademics = await safeJson(acadRes);
+  if (lecRes.ok) cachedStudentLectures = await safeJson(lecRes);
 
   renderStudentDashboard();
 }
@@ -436,7 +514,7 @@ function setStudentLectureScope(scope) {
 
 function renderStudentDashboard() {
   const acad = cachedStudentAcademics;
-  if (!acad) return;
+  if (!acad || !acad.student) return;
   const s = acad.student;
   const clsInfo = academicClassesCache.find(c => c.name.toLowerCase() === (s.class_year || "").toLowerCase());
 
@@ -486,8 +564,9 @@ function renderStudentDashboard() {
   `).join("") || "<p>No assignments.</p>";
 
   fetch(`/api/materials?department=${encodeURIComponent(s.department)}`)
-    .then(r => r.json())
+    .then(r => safeJson(r))
     .then(mats => {
+      if (!Array.isArray(mats)) return;
       document.getElementById("stu-materials-list").innerHTML = `<h5>Study Notes</h5>` + mats.map(m => `
         <div class="list-item"><strong>${m.title}</strong> <small>(${m.course_year})</small><br/><a href="${m.resource_link}" target="_blank">Open / Download Notes</a></div>
       `).join("");
@@ -496,7 +575,7 @@ function renderStudentDashboard() {
 
 async function openStudentDoubtRoom(lectureId, subjectName) {
   const res = await fetch(`/api/lectures/${lectureId}/doubts`);
-  const data = await res.json();
+  const data = await safeJson(res);
   const box = document.getElementById("stu-doubt-box");
   box.innerHTML = `
     <h5>Doubt Room: ${subjectName}</h5>
@@ -547,15 +626,15 @@ async function refreshFacultyWorkspace() {
   ]);
 
   if (stuRes.ok) {
-    const stuData = await stuRes.json();
+    const stuData = await safeJson(stuRes);
     document.getElementById("fac-students-list").innerHTML = (stuData.students || []).map(s => `
       <div class="list-item"><strong>${s.full_name}</strong> (${s.roll_number})<br/><small>${s.class_year} • ${s.phone}</small></div>
     `).join("") || "<p>No admitted students in department.</p>";
   }
 
   if (lecRes.ok) {
-    const lecs = await lecRes.json();
-    document.getElementById("fac-lectures-list").innerHTML = lecs.map(l => `
+    const lecs = await safeJson(lecRes);
+    document.getElementById("fac-lectures-list").innerHTML = (lecs || []).map(l => `
       <div class="list-item">
         <strong>${l.subject}</strong> (${l.course_class})<br/><small>${l.time_slot} • ${l.room_no}</small>
         <div style="margin-top:6px;display:flex;gap:6px;">
@@ -568,8 +647,8 @@ async function refreshFacultyWorkspace() {
   }
 
   if (dbtRes.ok) {
-    const doubts = await dbtRes.json();
-    document.getElementById("fac-doubts-list").innerHTML = doubts.map(d => `
+    const doubts = await safeJson(dbtRes);
+    document.getElementById("fac-doubts-list").innerHTML = (doubts || []).map(d => `
       <div class="list-item">
         <b>${d.student_name}</b> (${d.topic_name}): ${d.question}
         ${d.teacher_reply ? `<div style="color:#059669;">Reply: ${d.teacher_reply}</div>` : `
@@ -719,18 +798,18 @@ async function refreshAdminWorkspace() {
   ]);
 
   if (ovRes.ok) {
-    const ov = await ovRes.json();
+    const ov = await safeJson(ovRes);
     document.getElementById("admin-kpi-row").innerHTML = `
-      <div class="kpi-item"><strong>${ov.total_admitted_students}</strong><span>Total Admitted Students</span></div>
-      <div class="kpi-item"><strong>${ov.pending_admissions}</strong><span>Pending Admissions</span></div>
-      <div class="kpi-item"><strong>${ov.active_staff}</strong><span>Active Staff</span></div>
-      <div class="kpi-item"><strong>${ov.open_doubts}</strong><span>Open Doubts</span></div>
+      <div class="kpi-item"><strong>${ov.total_admitted_students ?? 0}</strong><span>Total Admitted Students</span></div>
+      <div class="kpi-item"><strong>${ov.pending_admissions ?? 0}</strong><span>Pending Admissions</span></div>
+      <div class="kpi-item"><strong>${ov.active_staff ?? 0}</strong><span>Active Staff</span></div>
+      <div class="kpi-item"><strong>${ov.open_doubts ?? 0}</strong><span>Open Doubts</span></div>
     `;
   }
 
   if (stfRes.ok) {
-    const staff = await stfRes.json();
-    document.getElementById("admin-staff-list").innerHTML = staff.map(u => `
+    const staff = await safeJson(stfRes);
+    document.getElementById("admin-staff-list").innerHTML = (staff || []).map(u => `
       <div class="list-item">
         <strong>${u.full_name}</strong> • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
         <small>${u.email} • ${u.department}</small>
@@ -739,13 +818,13 @@ async function refreshAdminWorkspace() {
   }
 
   if (inqRes.ok) {
-    const inqs = await inqRes.json();
-    const admitted = inqs.filter(i => i.status === "Admitted");
+    const inqs = await safeJson(inqRes);
+    const admitted = (inqs || []).filter(i => i.status === "Admitted");
     document.getElementById("admin-admitted-list").innerHTML = admitted.map(s => `
       <div class="list-item"><strong>${s.roll_number || s.ref}</strong> • ${s.full_name}<br/><small>${s.department} (${s.class_year}) • ${s.phone}</small></div>
     `).join("") || "<p>No admitted students yet.</p>";
 
-    document.getElementById("admin-inquiries-list").innerHTML = inqs.map(i => `
+    document.getElementById("admin-inquiries-list").innerHTML = (inqs || []).map(i => `
       <div class="list-item">
         <strong>${i.full_name}</strong> (${i.ref}) — <b>${i.status}</b> • <small>${i.class_year}</small>
         <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
@@ -757,8 +836,8 @@ async function refreshAdminWorkspace() {
   }
 
   if (notRes.ok) {
-    const notices = await notRes.json();
-    document.getElementById("admin-notices-list").innerHTML = notices.map(n => `
+    const notices = await safeJson(notRes);
+    document.getElementById("admin-notices-list").innerHTML = (notices || []).map(n => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
         <span><b>${n.title}</b> (${n.category})</span>
         <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${n.id})">Delete</button>
@@ -767,8 +846,8 @@ async function refreshAdminWorkspace() {
   }
 
   if (calRes.ok) {
-    const cals = await calRes.json();
-    document.getElementById("admin-calendar-list").innerHTML = cals.map(c => `
+    const cals = await safeJson(calRes);
+    document.getElementById("admin-calendar-list").innerHTML = (cals || []).map(c => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
         <span><b>${c.event_date}:</b> ${c.title}</span>
         <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteCalendar(${c.id})">Delete</button>
@@ -777,8 +856,8 @@ async function refreshAdminWorkspace() {
   }
 
   if (evRes.ok) {
-    const evs = await evRes.json();
-    document.getElementById("admin-events-list").innerHTML = evs.map(ev => `
+    const evs = await safeJson(evRes);
+    document.getElementById("admin-events-list").innerHTML = (evs || []).map(ev => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
         <span><b>${ev.title}</b></span>
         <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteEvent(${ev.id})">Delete</button>
@@ -802,7 +881,7 @@ async function adminCreateStaff(e) {
       department: document.getElementById("stf-dept").value.trim()
     })
   });
-  const data = await res.json();
+  const data = await safeJson(res);
   if (!res.ok) {
     alert(data.detail || "Failed to create staff");
     return;
@@ -827,7 +906,7 @@ async function adminDirectEnroll(e) {
       program: `${dept} (${clsYear})`
     })
   });
-  const created = await createRes.json();
+  const created = await safeJson(createRes);
   if (created.id) {
     await fetch(`/api/admin/inquiries/${created.id}`, {
       method: "PATCH",
@@ -954,7 +1033,7 @@ async function sendQuickPrompt(prompt) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message: prompt, history: [] })
   });
-  const data = await res.json();
+  const data = await safeJson(res);
   appendChatMessage(data.reply || data.response || "Please contact BGC office for details.", "bot");
 }
 
@@ -970,11 +1049,13 @@ async function sendChatMessage(e) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ message: text, history: [] })
   });
-  const data = await res.json();
+  const data = await safeJson(res);
   appendChatMessage(data.reply || data.response || "Unable to respond right now.", "bot");
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  renderClassDropdownsAndList();
+  renderFacultyCategoryDropdownAndList();
   renderHeaderControls();
   await Promise.all([
     loadAcademicClasses(),
