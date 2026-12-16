@@ -1,77 +1,41 @@
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import os
-import random
 import time
 from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import OtpRequest, StaffUser
+from app.otp_service import dispatch_real_time_otp
+from app.security import (
+    create_access_token,
+    decode_access_token,
+    generate_numeric_otp,
+    hash_otp,
+    hash_password,
+    is_otp_expired,
+    otp_expiry_iso,
+    verify_password,
+)
 
 IST = timezone(timedelta(hours=5, minutes=30))
-SECRET_KEY = (
-    getattr(settings, "AUTH_SECRET_KEY", None)
-    or getattr(settings, "SECRET_KEY", None)
-    or os.getenv("AUTH_SECRET_KEY")
-    or os.getenv("SECRET_KEY")
-    or "bgc-sangvi-portal-secret-key-2026"
-)
-OTP_DEMO_MODE = str(getattr(settings, "OTP_DEMO_MODE", None) or os.getenv("OTP_DEMO_MODE", "true")).lower() == "true"
 
 
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("utf-8")
-
-
-def _b64url_decode(s: str) -> bytes:
-    pad = "=" * (-len(s) % 4)
-    return base64.urlsafe_b64decode((s + pad).encode("utf-8"))
-
-
-def hash_password(password: str) -> str:
-    salt = os.urandom(16).hex()
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
-    return f"pbkdf2_sha256${salt}${dk.hex()}"
-
-
-def verify_password(plain_password: str, stored_hash: str) -> bool:
-    if not plain_password or not stored_hash:
-        return False
-    parts = stored_hash.split("$")
-    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
-        return hmac.compare_digest(plain_password, stored_hash)
-    _, salt, hex_digest = parts
-    dk = hashlib.pbkdf2_hmac("sha256", plain_password.encode("utf-8"), salt.encode("utf-8"), 120_000)
-    return hmac.compare_digest(dk.hex(), hex_digest)
-
-
-def create_access_token(data: dict, expires_minutes: int = 120) -> str:
-    payload = dict(data)
-    payload["exp"] = int(time.time()) + expires_minutes * 60
-    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    sig = hmac.new(SECRET_KEY.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256).digest()
-    return f"{payload_b64}.{_b64url_encode(sig)}"
-
-
-def decode_access_token(token: str) -> dict | None:
+def _run_async(coro):
     try:
-        parts = token.split(".")
-        if len(parts) != 2:
-            return None
-        payload_b64, sig_b64 = parts
-        expected_sig = hmac.new(SECRET_KEY.encode("utf-8"), payload_b64.encode("utf-8"), hashlib.sha256).digest()
-        actual_sig = _b64url_decode(sig_b64)
-        if not hmac.compare_digest(expected_sig, actual_sig):
-            return None
-        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
-        if int(payload.get("exp", 0)) < int(time.time()):
-            return None
-        return payload
-    except Exception:
-        return None
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop and loop.is_running():
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result()
+    return asyncio.run(coro)
 
 
 def request_password_reset_otp(db: Session, email: str, phone: str) -> dict:
@@ -86,27 +50,40 @@ def request_password_reset_otp(db: Session, email: str, phone: str) -> dict:
     if not user or user.phone.strip() != clean_phone:
         raise HTTPException(status_code=404, detail="Registered email or mobile number mismatch")
 
-    otp_code = f"{random.randint(100000, 999999)}"
-    expires_at_dt = datetime.utcnow() + timedelta(minutes=10)
+    otp_code = generate_numeric_otp(6)
+    otp_digest = hash_otp(otp_code, clean_email)
+    expires_at_str = otp_expiry_iso(settings.OTP_EXPIRY_MINUTES)
 
     otp_row = OtpRequest(
         email=clean_email,
         phone=clean_phone,
-        otp_code=otp_code,
-        expires_at=expires_at_dt,
+        otp_code=otp_digest,
+        expires_at=expires_at_str,
+        attempts=0,
         used=False,
     )
     db.add(otp_row)
     db.commit()
 
-    response = {
-        "message": "6-digit OTP generated for password reset.",
-        "channel": "Registered Mobile / Demo",
-        "expires_in_minutes": 10,
+    delivery = _run_async(
+        dispatch_real_time_otp(
+            to_email=user.email,
+            otp_code=otp_code,
+            user_name=user.full_name,
+            expiry_minutes=settings.OTP_EXPIRY_MINUTES,
+        )
+    )
+    if not delivery.get("email_delivered"):
+        raise HTTPException(
+            status_code=503,
+            detail="Email OTP could not be delivered. Please check SMTP email settings or contact office admin.",
+        )
+
+    return {
+        "message": "6-digit OTP sent to your registered email address.",
+        "channel": delivery.get("delivery_channel", "Email OTP"),
+        "expires_in_minutes": settings.OTP_EXPIRY_MINUTES,
     }
-    if OTP_DEMO_MODE:
-        response["demo_otp"] = otp_code
-    return response
 
 
 def verify_otp_and_reset_password(db: Session, email: str, phone: str, otp: str, new_password: str) -> dict:
@@ -119,16 +96,37 @@ def verify_otp_and_reset_password(db: Session, email: str, phone: str, otp: str,
         .filter(
             OtpRequest.email.ilike(clean_email),
             OtpRequest.phone == clean_phone,
-            OtpRequest.otp_code == clean_otp,
             OtpRequest.used == False,  # noqa: E712
         )
         .order_by(OtpRequest.id.desc())
         .first()
     )
     if not otp_row:
-        raise HTTPException(status_code=400, detail="Invalid OTP")
-    if datetime.utcnow() > otp_row.expires_at:
+        raise HTTPException(status_code=400, detail="No active OTP request found. Please request a new OTP.")
+
+    if is_otp_expired(otp_row.expires_at):
+        otp_row.used = True
+        db.commit()
         raise HTTPException(status_code=400, detail="OTP has expired. Please request a new OTP.")
+
+    current_attempts = int(getattr(otp_row, "attempts", 0) or 0)
+    max_attempts = max(1, int(settings.OTP_MAX_ATTEMPTS))
+    if current_attempts >= max_attempts:
+        otp_row.used = True
+        db.commit()
+        raise HTTPException(status_code=429, detail="Maximum OTP attempts exceeded. Please request a new OTP.")
+
+    expected_digest = hash_otp(clean_otp, clean_email)
+    if not hmac.compare_digest(expected_digest, otp_row.otp_code or ""):
+        otp_row.attempts = current_attempts + 1
+        if otp_row.attempts >= max_attempts:
+            otp_row.used = True
+        db.commit()
+        remaining = max(0, max_attempts - otp_row.attempts)
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid OTP. {remaining} attempt(s) remaining.",
+        )
 
     user = (
         db.query(StaffUser)
@@ -139,6 +137,8 @@ def verify_otp_and_reset_password(db: Session, email: str, phone: str, otp: str,
         raise HTTPException(status_code=404, detail="Staff account not found")
 
     user.password_hash = hash_password(new_password.strip())
+    if hasattr(user, "must_change_password"):
+        user.must_change_password = False
     otp_row.used = True
     db.commit()
 
