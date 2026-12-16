@@ -10,6 +10,7 @@ let academicClassesCache = [];
 let facultyCategoriesCache = [];
 
 let cachedFacultyStudents = [];
+let cachedFacultySubmissions = [];
 let cachedAdminStaff = [];
 let cachedAdminInquiries = [];
 
@@ -272,6 +273,33 @@ async function submitStudentPasswordChange(e) {
   await refreshStudentWorkspace();
 }
 
+function printStudentReportCard() {
+  const acad = cachedStudentAcademics;
+  if (!acad || !acad.student) return;
+  const s = acad.student;
+  const avgMarks = acad.marks.length
+    ? (acad.marks.reduce((acc, m) => acc + (m.marks_obtained / m.max_marks) * 100, 0) / acad.marks.length).toFixed(1)
+    : "0.0";
+
+  const win = window.open("", "_blank", "width=760,height=640");
+  if (!win) return;
+  win.document.write(`
+    <html><head><title>BGC Student Pass & Summary - ${escapeHtml(s.roll_id)}</title>
+    <style>body{font-family:Arial,sans-serif;padding:24px;color:#111}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #ccc;padding:8px;text-align:left}</style>
+    </head><body>
+      <h2>PDEA's Baburaoji Gholap College, Sangvi</h2>
+      <p><strong>Student:</strong> ${escapeHtml(s.name)} | <strong>Roll ID:</strong> ${escapeHtml(s.roll_id)} | <strong>Class:</strong> ${escapeHtml(s.class_year)} | <strong>Dept:</strong> ${escapeHtml(s.department)}</p>
+      <p><strong>Attendance:</strong> ${escapeHtml(acad.attendance.percentage)}% (${Number(acad.attendance.present)}/${Number(acad.attendance.total)}) | <strong>Internal Avg:</strong> ${escapeHtml(avgMarks)}%</p>
+      <h4>Marks Record</h4>
+      <table><thead><tr><th>Subject</th><th>Exam</th><th>Score</th></tr></thead><tbody>
+        ${acad.marks.map(m => `<tr><td>${escapeHtml(m.subject)}</td><td>${escapeHtml(m.exam_type)}</td><td>${escapeHtml(m.marks_obtained)} / ${escapeHtml(m.max_marks)}</td></tr>`).join("") || "<tr><td colspan='3'>No marks recorded</td></tr>"}
+      </tbody></table>
+    </body></html>
+  `);
+  win.document.close();
+  win.print();
+}
+
 async function requestStaffOtp(e) {
   e.preventDefault();
   const email = document.getElementById("otp-email").value.trim();
@@ -515,13 +543,17 @@ async function loadNotices(category = "ALL") {
   const rows = await safeJson(res);
   const el = document.getElementById("notices-list");
   if (el && Array.isArray(rows)) {
-    el.innerHTML = rows.map(n => `
+    el.innerHTML = rows.map(n => {
+      const fileLink = n.file_url ? safeUrl(n.file_url) : "";
+      return `
       <div class="info-card">
         <span class="tag-pill">${escapeHtml(n.category)} • ${escapeHtml(n.badge || "NEW")}</span>
         <h4>${escapeHtml(n.title)}</h4>
         <p>${escapeHtml(n.description)}</p>
+        ${fileLink && fileLink !== "#" ? `<div style="margin-top:8px;"><a href="${escapeHtml(fileLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">📄 View Circular Attachment</a></div>` : ""}
       </div>
-    `).join("");
+    `;
+    }).join("");
   }
 }
 
@@ -676,9 +708,30 @@ function renderStudentDashboard() {
     ${acad.marks.map(m => `<div class="list-item"><b>${escapeHtml(m.subject)}</b> (${escapeHtml(m.exam_type)}): <b>${escapeHtml(m.marks_obtained)} / ${escapeHtml(m.max_marks)}</b></div>`).join("")}
   `;
 
-  document.getElementById("stu-assignments-list").innerHTML = acad.assignments.map(w => `
-    <div class="list-item"><strong>${escapeHtml(w.title)}</strong> (${escapeHtml(w.course_class)})<br/><small>Due: ${escapeHtml(w.due_date)} • ${escapeHtml(w.description || "")}</small></div>
-  `).join("") || "<p>No assignments for your class.</p>";
+  document.getElementById("stu-assignments-list").innerHTML = acad.assignments.map(w => {
+    const aid = Number(w.id);
+    const sub = w.submission;
+    const subUrl = sub?.submission_link ? safeUrl(sub.submission_link) : "";
+    return `
+    <div class="list-item">
+      <strong>${escapeHtml(w.title)}</strong> (${escapeHtml(w.course_class)})<br/>
+      <small>Due: ${escapeHtml(w.due_date)} • ${escapeHtml(w.description || "")}</small>
+      ${sub ? `
+        <div style="margin-top:6px;padding:6px;background:#F8FAFC;border-radius:6px;font-size:12px;">
+          <b>Status:</b> ${escapeHtml(sub.status)} ${sub.submitted_at ? `• <small>${escapeHtml(sub.submitted_at)}</small>` : ""}
+          ${subUrl && subUrl !== "#" ? `<div><a href="${escapeHtml(subUrl)}" target="_blank" rel="noopener noreferrer">View Submitted Link</a></div>` : ""}
+          ${sub.notes ? `<div>Notes: ${escapeHtml(sub.notes)}</div>` : ""}
+          ${sub.teacher_remark ? `<div style="color:#059669;"><b>Faculty Remark:</b> ${escapeHtml(sub.teacher_remark)}</div>` : ""}
+        </div>
+      ` : ""}
+      <form class="form-grid" style="margin-top:8px;" onsubmit="submitStudentAssignment(event, ${aid})">
+        <input id="asg-sub-link-${aid}" value="${escapeHtml(sub?.submission_link || "")}" placeholder="Submission Link (Drive / GitHub / Docs)" />
+        <input id="asg-sub-notes-${aid}" value="${escapeHtml(sub?.notes || "")}" placeholder="Submission notes / summary..." />
+        <button type="submit" class="btn btn-purple btn-sm">${sub ? "Update Submission" : "Submit Assignment"}</button>
+      </form>
+    </div>
+  `;
+  }).join("") || "<p>No assignments for your class.</p>";
 
   fetch(`/api/materials?department=${encodeURIComponent(s.department)}`)
     .then(r => safeJson(r))
@@ -688,6 +741,33 @@ function renderStudentDashboard() {
         <div class="list-item"><strong>${escapeHtml(m.title)}</strong> <small>(${escapeHtml(m.course_year)})</small><br/><a href="${escapeHtml(safeUrl(m.resource_link))}" target="_blank" rel="noopener noreferrer">Open / Download Notes</a></div>
       `).join("");
     });
+}
+
+async function submitStudentAssignment(e, assignmentId) {
+  e.preventDefault();
+  if (!currentStudent || !currentStudentSecret) return;
+  const linkVal = document.getElementById(`asg-sub-link-${assignmentId}`)?.value.trim() || "";
+  const notesVal = document.getElementById(`asg-sub-notes-${assignmentId}`)?.value.trim() || "";
+
+  const res = await fetch(
+    `/api/student/assignments/${assignmentId}/submit?secret=${encodeURIComponent(currentStudentSecret)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        student_roll: currentStudent.roll_id,
+        submission_link: linkVal,
+        notes: notesVal
+      })
+    }
+  );
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Failed to submit assignment");
+    return;
+  }
+  alert(data.updated ? "Assignment submission updated!" : "Assignment submitted!");
+  await refreshStudentWorkspace();
 }
 
 async function openStudentDoubtRoom(lectureId, subjectName) {
@@ -737,6 +817,16 @@ async function submitStudentDoubt(e, lectureId) {
   await openStudentDoubtRoom(lectureId, "Lecture");
 }
 
+function fillAttendanceFromStudent(roll, name, clsYear) {
+  const rollEl = document.getElementById("att-roll");
+  const nameEl = document.getElementById("att-name");
+  const clsEl = document.getElementById("att-class");
+  if (rollEl) rollEl.value = roll || "";
+  if (nameEl) nameEl.value = name || "";
+  if (clsEl) clsEl.value = clsYear || "";
+  rollEl?.focus();
+}
+
 function renderFacultyStudentsList(query = "") {
   const q = query.trim().toLowerCase();
   const filtered = q
@@ -757,10 +847,44 @@ function renderFacultyStudentsList(query = "") {
   `;
 
   const itemsHtml = filtered.map(s => `
-    <div class="list-item"><strong>${escapeHtml(s.full_name)}</strong> (${escapeHtml(s.roll_number)})<br/><small>${escapeHtml(s.class_year)} • ${escapeHtml(s.phone)}</small></div>
+    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div><strong>${escapeHtml(s.full_name)}</strong> (${escapeHtml(s.roll_number)})<br/><small>${escapeHtml(s.class_year)} • ${escapeHtml(s.phone)}</small></div>
+      <button type="button" class="btn btn-outline btn-sm" data-roll="${escapeHtml(s.roll_number || "")}" data-name="${escapeHtml(s.full_name || "")}" data-cls="${escapeHtml(s.class_year || "")}" onclick="fillAttendanceFromStudent(this.dataset.roll, this.dataset.name, this.dataset.cls)">Fill Attendance</button>
+    </div>
   `).join("") || "<p>No matching students found.</p>";
 
   el.innerHTML = searchHtml + itemsHtml;
+}
+
+function renderFacultySubmissionsList() {
+  const el = document.getElementById("fac-submissions-list");
+  if (!el) return;
+  el.innerHTML = cachedFacultySubmissions.map(sub => {
+    const sid = Number(sub.id);
+    const linkSafe = sub.submission_link ? safeUrl(sub.submission_link) : "";
+    return `
+      <div class="list-item">
+        <strong>${escapeHtml(sub.student_name)}</strong> (${escapeHtml(sub.student_roll)}) • <span class="tag-pill">${escapeHtml(sub.status)}</span><br/>
+        <small><b>Assignment:</b> ${escapeHtml(sub.assignment_title)} • <b>Class:</b> ${escapeHtml(sub.course_class)}</small>
+        ${linkSafe && linkSafe !== "#" ? `<div><a href="${escapeHtml(linkSafe)}" target="_blank" rel="noopener noreferrer">Open Submission Link</a></div>` : ""}
+        ${sub.notes ? `<div><small>${escapeHtml(sub.notes)}</small></div>` : ""}
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <input id="sub-remark-${sid}" value="${escapeHtml(sub.teacher_remark || "")}" placeholder="Teacher remark..." />
+          <button type="button" class="btn btn-purple btn-sm" onclick="facultyGradeSubmission(${sid})">Mark Checked</button>
+        </div>
+      </div>
+    `;
+  }).join("") || "<p>No student assignment submissions yet.</p>";
+}
+
+async function facultyGradeSubmission(submissionId) {
+  const remark = document.getElementById(`sub-remark-${submissionId}`)?.value.trim() || "";
+  const res = await fetch(`/api/staff/assignments/submissions/${submissionId}/grade`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({ status: "Checked", teacher_remark: remark })
+  });
+  if (res.ok) await refreshFacultyWorkspace();
 }
 
 async function refreshFacultyWorkspace() {
@@ -769,16 +893,22 @@ async function refreshFacultyWorkspace() {
   document.getElementById("fac-ws-kicker").textContent = `FACULTY WORKSPACE • ${catLabel.toUpperCase()} • ${(currentUser.department || "").toUpperCase()}`;
   document.getElementById("fac-ws-title").textContent = `${currentUser.full_name} — Faculty Dashboard`;
 
-  const [stuRes, lecRes, dbtRes] = await Promise.all([
+  const [stuRes, lecRes, dbtRes, subRes] = await Promise.all([
     fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } }),
     fetch(`/api/lectures?department=${encodeURIComponent(currentUser.department)}`),
-    fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } })
+    fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } }),
+    fetch("/api/staff/assignments/submissions", { headers: { Authorization: `Bearer ${authToken}` } })
   ]);
 
   if (stuRes.ok) {
     const stuData = await safeJson(stuRes);
     cachedFacultyStudents = stuData.students || [];
     renderFacultyStudentsList(document.getElementById("fac-stu-search")?.value || "");
+  }
+
+  if (subRes.ok) {
+    cachedFacultySubmissions = (await safeJson(subRes)) || [];
+    renderFacultySubmissionsList();
   }
 
   if (lecRes.ok) {
@@ -1202,7 +1332,7 @@ async function refreshAdminWorkspace() {
     const notices = await safeJson(notRes);
     document.getElementById("admin-notices-list").innerHTML = (notices || []).map(n => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
-        <span><b>${escapeHtml(n.title)}</b> (${escapeHtml(n.category)})</span>
+        <span><b>${escapeHtml(n.title)}</b> (${escapeHtml(n.category)})${n.file_url ? " • [File]" : ""}</span>
         <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${Number(n.id)})">Delete</button>
       </div>
     `).join("");
@@ -1424,22 +1554,44 @@ function adminExportCsv() {
 
 async function adminCreateNotice(e) {
   e.preventDefault();
-  await fetch("/api/staff/notices", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-    body: JSON.stringify({
-      title: document.getElementById("not-title").value.trim(),
-      category: document.getElementById("not-cat").value,
-      description: document.getElementById("not-desc").value.trim()
-    })
-  });
+  const title = document.getElementById("not-title").value.trim();
+  const category = document.getElementById("not-cat").value;
+  const description = document.getElementById("not-desc").value.trim();
+  const fileInp = document.getElementById("not-file");
+  const file = fileInp?.files?.[0];
+
+  let res;
+  if (file) {
+    const fd = new FormData();
+    fd.append("title", title);
+    fd.append("category", category);
+    fd.append("description", description);
+    fd.append("file", file);
+    res = await fetch("/api/staff/notices/upload", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${authToken}` },
+      body: fd
+    });
+  } else {
+    res = await fetch("/api/staff/notices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      body: JSON.stringify({ title, category, description })
+    });
+  }
+
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Failed to publish circular");
+    return;
+  }
   e.target.reset();
-  await refreshAdminWorkspace();
+  await Promise.all([refreshAdminWorkspace(), loadNotices(activeNoticeCategory)]);
 }
 
 async function adminDeleteNotice(id) {
   await fetch(`/api/admin/notices/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
-  await refreshAdminWorkspace();
+  await Promise.all([refreshAdminWorkspace(), loadNotices(activeNoticeCategory)]);
 }
 
 async function adminCreateCalendar(e) {
