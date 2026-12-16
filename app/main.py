@@ -327,6 +327,14 @@ def _seed_default_faculty_categories(db: Session, created_by: str = "System") ->
         db.commit()
 
 
+def _is_legacy_hash(stored_hash: str | None) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return True
+    if stored_hash.startswith(("pbkdf2_", "sha256$", "bcrypt$", "$2a$", "$2b$")):
+        return True
+    return False
+
+
 def _seed_initial_data(db: Session) -> None:
     try:
         Base.metadata.create_all(bind=engine, checkfirst=True)
@@ -338,43 +346,67 @@ def _seed_initial_data(db: Session) -> None:
     _seed_default_classes(db)
     _seed_default_faculty_categories(db)
 
+    admin_email = os.getenv("DEFAULT_ADMIN_EMAIL", "admin@bgc.edu.in").strip().lower()
     admin_pass = settings.DEFAULT_ADMIN_PASSWORD or os.getenv("DEFAULT_ADMIN_PASSWORD", "").strip()
     faculty_pass = settings.DEFAULT_FACULTY_PASSWORD or os.getenv("DEFAULT_FACULTY_PASSWORD", "").strip()
+    force_admin_reset = os.getenv("FORCE_ADMIN_RESET", "").strip().lower() in {"1", "true", "yes"}
 
-    if db.query(StaffUser).count() == 0 and admin_pass and faculty_pass:
-        db.add_all([
-            StaffUser(
-                full_name="Dr. A. Deshmukh (Office Admin)",
-                email="admin@bgc.edu.in",
-                phone="9823010001",
-                password_hash=hash_password(admin_pass),
-                role="admin",
-                faculty_category="HOD (Head of Department)",
-                department="Central Administration",
-                must_change_password=True,
-            ),
-            StaffUser(
-                full_name="Prof. S. Kulkarni",
-                email="faculty.cs@bgc.edu.in",
-                phone="9823010002",
-                password_hash=hash_password(faculty_pass),
-                role="faculty",
-                faculty_category="Assistant Professor",
-                department="Computer Science",
-                must_change_password=True,
-            ),
-            StaffUser(
-                full_name="Prof. M. Deshpande",
-                email="faculty.com@bgc.edu.in",
-                phone="9823010003",
-                password_hash=hash_password(faculty_pass),
-                role="faculty",
-                faculty_category="Associate Professor",
-                department="Commerce",
-                must_change_password=True,
-            ),
-        ])
-        db.commit()
+    if admin_pass:
+        admin_user = db.query(StaffUser).filter(StaffUser.role == "admin").first()
+        if not admin_user:
+            db.add(
+                StaffUser(
+                    full_name="Dr. A. Deshmukh (Office Admin)",
+                    email=admin_email,
+                    phone="9823010001",
+                    password_hash=hash_password(admin_pass),
+                    role="admin",
+                    faculty_category="HOD (Head of Department)",
+                    department="Central Administration",
+                    must_change_password=False,
+                )
+            )
+            db.commit()
+        elif force_admin_reset or _is_legacy_hash(admin_user.password_hash):
+            admin_user.email = admin_email
+            admin_user.password_hash = hash_password(admin_pass)
+            admin_user.is_active = True
+            db.commit()
+
+    if faculty_pass:
+        faculty_users = db.query(StaffUser).filter(StaffUser.role == "faculty").all()
+        if not faculty_users:
+            db.add_all([
+                StaffUser(
+                    full_name="Prof. S. Kulkarni",
+                    email="faculty.cs@bgc.edu.in",
+                    phone="9823010002",
+                    password_hash=hash_password(faculty_pass),
+                    role="faculty",
+                    faculty_category="Assistant Professor",
+                    department="Computer Science",
+                    must_change_password=False,
+                ),
+                StaffUser(
+                    full_name="Prof. M. Deshpande",
+                    email="faculty.com@bgc.edu.in",
+                    phone="9823010003",
+                    password_hash=hash_password(faculty_pass),
+                    role="faculty",
+                    faculty_category="Associate Professor",
+                    department="Commerce",
+                    must_change_password=False,
+                ),
+            ])
+            db.commit()
+        else:
+            migrated_any = False
+            for fac in faculty_users:
+                if force_admin_reset or _is_legacy_hash(fac.password_hash):
+                    fac.password_hash = hash_password(faculty_pass)
+                    migrated_any = True
+            if migrated_any:
+                db.commit()
 
     student_pass = settings.DEFAULT_STUDENT_PASSWORD or os.getenv("DEFAULT_STUDENT_PASSWORD", "").strip()
 
