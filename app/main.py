@@ -86,36 +86,103 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 
 def _build_pwa_png(size: int) -> bytes:
-    """Generate a crisp purple-and-gold square PNG icon of `size x size` pixels."""
+    """Generate a crisp purple-and-gold BGC 1989 crest PNG icon of `size x size` pixels."""
     border = max(4, size // 18)
-    inner_border = max(2, size // 42)
-    purple = (76, 29, 149)    # #4C1D95
-    gold = (245, 158, 11)     # #F59E0B
-    deep = (24, 14, 52)       # #180E34
+    inner_border = max(2, size // 44)
+    purple = (76, 29, 149)      # #4C1D95
+    gold = (245, 158, 11)       # #F59E0B
+    deep = (24, 14, 52)         # #180E34
+    white = (255, 255, 255)     # #FFFFFF
 
-    raw_rows = bytearray()
+    glyphs_main = {
+        "B": [
+            "11110",
+            "10001",
+            "10001",
+            "11110",
+            "10001",
+            "10001",
+            "11110",
+        ],
+        "G": [
+            "01111",
+            "10000",
+            "10000",
+            "10111",
+            "10001",
+            "10001",
+            "01111",
+        ],
+        "C": [
+            "01111",
+            "10000",
+            "10000",
+            "10000",
+            "10000",
+            "10000",
+            "01111",
+        ],
+    }
+
+    glyphs_year = {
+        "1": ["010", "110", "010", "010", "111"],
+        "9": ["111", "101", "111", "001", "111"],
+        "8": ["111", "101", "111", "101", "111"],
+    }
+
+    grid = [[purple for _ in range(size)] for _ in range(size)]
+
     for y in range(size):
-        raw_rows.append(0)  # filter type 0 (None)
         for x in range(size):
-            near_edge = (
-                x < border or x >= size - border or y < border or y >= size - border
-            )
-            inner_frame = (
+            if x < border or x >= size - border or y < border or y >= size - border:
+                grid[y][x] = gold
+            elif (
                 (border + 2 <= x < border + 2 + inner_border and border + 2 <= y < size - border - 2)
                 or (size - border - 2 - inner_border <= x < size - border - 2 and border + 2 <= y < size - border - 2)
                 or (border + 2 <= y < border + 2 + inner_border and border + 2 <= x < size - border - 2)
                 or (size - border - 2 - inner_border <= y < size - border - 2 and border + 2 <= x < size - border - 2)
-            )
-            is_gold_bar = (
-                abs(y - int(size * 0.52)) <= max(2, size // 48)
-                and int(size * 0.24) <= x <= int(size * 0.76)
-            )
-            if near_edge or is_gold_bar:
-                r, g, b = gold
-            elif inner_frame:
-                r, g, b = deep
-            else:
-                r, g, b = purple
+            ):
+                grid[y][x] = deep
+
+    def _draw_bitmap(bitmap: list[str], start_x: int, start_y: int, scale: int, color: tuple[int, int, int]) -> None:
+        for r_idx, row in enumerate(bitmap):
+            for c_idx, ch in enumerate(row):
+                if ch == "1":
+                    for dy in range(scale):
+                        for dx in range(scale):
+                            py = start_y + r_idx * scale + dy
+                            px = start_x + c_idx * scale + dx
+                            if 0 <= py < size and 0 <= px < size:
+                                grid[py][px] = color
+
+    main_scale = max(3, size // 28)
+    char_w = 5 * main_scale
+    char_gap = max(2, main_scale)
+    total_main_w = 3 * char_w + 2 * char_gap
+    main_x = (size - total_main_w) // 2
+    main_y = int(size * 0.28)
+    for idx, letter in enumerate(["B", "G", "C"]):
+        _draw_bitmap(glyphs_main[letter], main_x + idx * (char_w + char_gap), main_y, main_scale, white)
+
+    div_y = main_y + 7 * main_scale + max(4, size // 24)
+    div_h = max(2, size // 56)
+    for y in range(div_y, min(size, div_y + div_h)):
+        for x in range(int(size * 0.24), int(size * 0.76)):
+            grid[y][x] = gold
+
+    yr_scale = max(2, size // 42)
+    yr_w = 3 * yr_scale
+    yr_gap = max(2, yr_scale)
+    total_yr_w = 4 * yr_w + 3 * yr_gap
+    yr_x = (size - total_yr_w) // 2
+    yr_y = div_y + div_h + max(4, size // 26)
+    for idx, digit in enumerate(["1", "9", "8", "9"]):
+        _draw_bitmap(glyphs_year[digit], yr_x + idx * (yr_w + yr_gap), yr_y, yr_scale, gold)
+
+    raw_rows = bytearray()
+    for y in range(size):
+        raw_rows.append(0)
+        for r, g, b in grid[y]:
             raw_rows.extend((r, g, b))
 
     def _chunk(tag: bytes, payload: bytes) -> bytes:
@@ -132,7 +199,7 @@ ICON_512_BYTES = _build_pwa_png(512)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.6.1",
+    version="9.6.2",
 )
 
 app.add_middleware(
