@@ -70,18 +70,20 @@ class DoubtReply(BaseModel):
 
 
 class InquiryCreate(BaseModel):
-    full_name: str = Field(..., min_length=2, max_length=120)
+    full_name: str = Field(..., min_length=1, max_length=120)
     phone: str = Field(..., min_length=7, max_length=20)
-    department: str = Field(..., min_length=2, max_length=100)
+    department: str = Field(..., min_length=1, max_length=100)
     dept_code: Optional[str] = "GEN"
     class_year: Optional[str] = "1st Std"
-    program: str = Field(..., min_length=2, max_length=150)
+    program: str = Field(..., min_length=1, max_length=150)
     previous_percentage: Optional[str] = ""
     message: Optional[str] = ""
 
 
 class InquiryStatusUpdate(BaseModel):
     status: str = Field(..., min_length=2, max_length=40)
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
     class_year: Optional[str] = None
     admin_remark: Optional[str] = ""
 
