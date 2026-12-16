@@ -98,6 +98,8 @@ def _ensure_missing_columns() -> None:
             ("roll_number", "VARCHAR(50)"),
             ("dept_code", "VARCHAR(20) DEFAULT 'GEN'"),
             ("class_year", "VARCHAR(80) DEFAULT '1st Std'"),
+            ("previous_percentage", "VARCHAR(40) DEFAULT ''"),
+            ("message", "TEXT DEFAULT ''"),
             ("admin_remark", "VARCHAR(255) DEFAULT ''"),
             ("created_at", "VARCHAR(60) DEFAULT ''"),
         ],
@@ -162,12 +164,22 @@ def _ensure_missing_columns() -> None:
             conn.execute(
                 text(
                     "UPDATE admission_inquiries "
-                    "SET ref_code = 'BGC-2026-' || LPAD(id::text, 4, '0') "
+                    "SET ref_code = 'BGC-2026-' || printf('%04d', id) "
                     "WHERE ref_code IS NULL OR ref_code = ''"
                 )
             )
     except Exception:
-        pass
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE admission_inquiries "
+                        "SET ref_code = 'BGC-2026-' || LPAD(id::text, 4, '0') "
+                        "WHERE ref_code IS NULL OR ref_code = ''"
+                    )
+                )
+        except Exception:
+            pass
 
     try:
         with engine.begin() as conn:
@@ -732,24 +744,28 @@ def list_materials(department: str | None = None, db: Session = Depends(get_db))
 
 @app.post("/api/inquiries")
 def create_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
-    seq = db.query(AdmissionInquiry).count() + 1
-    ref_code = f"BGC-2026-{seq:04d}"
-    row = AdmissionInquiry(
-        ref_code=ref_code,
-        full_name=payload.full_name.strip(),
-        phone=payload.phone.strip(),
-        department=payload.department.strip(),
-        dept_code=(payload.dept_code or "GEN").strip().upper(),
-        class_year=(payload.class_year or "1st Std").strip(),
-        program=payload.program.strip(),
-        previous_percentage=(payload.previous_percentage or "").strip(),
-        message=(payload.message or "").strip(),
-        status="Pending Review",
-    )
-    db.add(row)
-    db.commit()
-    db.refresh(row)
-    return {"id": row.id, "application_ref": row.ref_code, "status": row.status}
+    try:
+        seq = db.query(AdmissionInquiry).count() + 1
+        ref_code = f"BGC-2026-{seq:04d}"
+        row = AdmissionInquiry(
+            ref_code=ref_code,
+            full_name=payload.full_name.strip(),
+            phone=payload.phone.strip(),
+            department=payload.department.strip(),
+            dept_code=(payload.dept_code or "GEN").strip().upper(),
+            class_year=(payload.class_year or "1st Std").strip(),
+            program=payload.program.strip(),
+            previous_percentage=(payload.previous_percentage or "").strip(),
+            message=(payload.message or "").strip(),
+            status="Pending Review",
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return {"id": row.id, "application_ref": row.ref_code, "status": row.status}
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Could not save admission inquiry: {str(exc)}")
 
 
 @app.get("/api/admissions/track")
@@ -1231,18 +1247,21 @@ def admin_delete_staff(staff_id: int, user: StaffUser = Depends(require_admin), 
 @app.get("/api/admin/inquiries")
 def admin_list_inquiries(user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
     rows = db.query(AdmissionInquiry).order_by(AdmissionInquiry.id.desc()).all()
+    rows.sort(key=lambda r: (1 if (r.status or "").strip().lower() == "admitted" else 0, -(r.id or 0)))
     return [
         {
             "id": r.id,
-            "ref": r.ref_code,
+            "ref": r.ref_code or f"BGC-2026-{r.id:04d}",
             "full_name": r.full_name,
             "phone": r.phone,
             "department": r.department,
             "class_year": r.class_year,
             "program": r.program,
+            "previous_percentage": getattr(r, "previous_percentage", "") or "",
+            "message": getattr(r, "message", "") or "",
             "status": r.status,
             "roll_number": r.roll_number,
-            "admin_remark": r.admin_remark,
+            "admin_remark": getattr(r, "admin_remark", "") or "",
         }
         for r in rows
     ]
@@ -1253,9 +1272,21 @@ def admin_export_inquiries_csv(user: StaffUser = Depends(require_admin), db: Ses
     rows = db.query(AdmissionInquiry).order_by(AdmissionInquiry.id.asc()).all()
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["Ref Code", "Full Name", "Phone", "Department", "Class Year", "Program", "Status", "Roll Number", "Remark"])
+    writer.writerow(["Ref Code", "Full Name", "Phone", "Department", "Class Year", "Program", "Percentage", "Message", "Status", "Roll Number", "Remark"])
     for r in rows:
-        writer.writerow([r.ref_code, r.full_name, r.phone, r.department, r.class_year, r.program, r.status, r.roll_number or "", r.admin_remark or ""])
+        writer.writerow([
+            r.ref_code,
+            r.full_name,
+            r.phone,
+            r.department,
+            r.class_year,
+            r.program,
+            getattr(r, "previous_percentage", "") or "",
+            getattr(r, "message", "") or "",
+            r.status,
+            r.roll_number or "",
+            getattr(r, "admin_remark", "") or "",
+        ])
     buf.seek(0)
     return StreamingResponse(
         iter([buf.getvalue()]),
@@ -1270,6 +1301,10 @@ def admin_update_inquiry(inquiry_id: int, payload: InquiryStatusUpdate, user: St
     if not row:
         raise HTTPException(status_code=404, detail="Inquiry not found")
 
+    if getattr(payload, "full_name", None) and payload.full_name.strip():
+        row.full_name = payload.full_name.strip()
+    if getattr(payload, "phone", None) and payload.phone.strip():
+        row.phone = payload.phone.strip()
     if payload.class_year and payload.class_year.strip():
         row.class_year = payload.class_year.strip()
     if payload.admin_remark is not None:
@@ -1277,7 +1312,7 @@ def admin_update_inquiry(inquiry_id: int, payload: InquiryStatusUpdate, user: St
 
     row.status = payload.status.strip()
     if row.status == "Admitted" and not row.roll_number:
-        code_part = "".join(ch for ch in row.class_year.upper() if ch.isalnum())[:6] or "CLS"
+        code_part = "".join(ch for ch in (row.class_year or "").upper() if ch.isalnum())[:6] or "CLS"
         row.roll_number = f"BGC-{row.dept_code}-{code_part}-2026-{row.id:02d}"
 
     db.commit()
