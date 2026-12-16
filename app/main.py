@@ -19,6 +19,7 @@ from app.auth import (
     request_password_reset_otp,
     verify_otp_and_reset_password,
 )
+from app.config import settings
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import (
     AcademicCalendarEvent,
@@ -64,6 +65,16 @@ class StudentPasswordUpdate(BaseModel):
     new_password: str
 
 
+class StudentSelfPasswordChange(BaseModel):
+    roll_number: str
+    current_secret: str
+    new_password: str
+
+
+ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png"}
+ALLOWED_UPLOAD_MIME_TYPES = {"application/pdf", "image/jpeg", "image/png"}
+MAX_UPLOAD_BYTES = max(1, int(settings.MAX_UPLOAD_MB)) * 1024 * 1024
+
 os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
@@ -86,16 +97,70 @@ def _format_slot(start_t: str | None, end_t: str | None, fallback: str | None) -
     return f"{start_t or '10:00'} - {end_t or '11:00'} IST"
 
 
+async def _validate_and_read_upload(file: UploadFile) -> tuple[bytes, str]:
+    filename = file.filename or ""
+    ext = os.path.splitext(filename)[1].lower()
+    content_type = (file.content_type or "").lower()
+
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Only PDF, JPG, and PNG files are allowed")
+    if content_type and content_type not in ALLOWED_UPLOAD_MIME_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid file type. Only PDF, JPG, and PNG are supported")
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File size exceeds the {settings.MAX_UPLOAD_MB} MB limit",
+        )
+    return data, ext
+
+
+def _verify_student_secret(student: AdmissionInquiry, secret: str) -> bool:
+    clean_secret = (secret or "").strip()
+    if not clean_secret:
+        return False
+    stored_hash = getattr(student, "password_hash", None) or ""
+    if stored_hash:
+        return verify_password(clean_secret, stored_hash)
+    return (student.phone or "").strip() == clean_secret
+
+
+def _get_verified_student(
+    roll_id: str,
+    secret: str,
+    db: Session,
+) -> AdmissionInquiry:
+    clean_roll = (roll_id or "").strip()
+    clean_secret = (secret or "").strip()
+    if not clean_roll or not clean_secret:
+        raise HTTPException(status_code=401, detail="Student Roll ID and password/mobile are required")
+
+    student = (
+        db.query(AdmissionInquiry)
+        .filter(AdmissionInquiry.roll_number.ilike(clean_roll), AdmissionInquiry.status == "Admitted")
+        .first()
+    )
+    if not student or not _verify_student_secret(student, clean_secret):
+        raise HTTPException(status_code=401, detail="Invalid student Roll ID or password")
+    return student
+
+
 def _ensure_missing_columns() -> None:
     table_column_patches = {
         "staff_users": [
             ("is_active", "BOOLEAN DEFAULT TRUE"),
             ("faculty_category", "VARCHAR(100) DEFAULT 'Assistant Professor'"),
+            ("must_change_password", "BOOLEAN DEFAULT FALSE"),
             ("created_at", "VARCHAR(60) DEFAULT ''"),
         ],
         "admission_inquiries": [
             ("ref_code", "VARCHAR(40)"),
             ("roll_number", "VARCHAR(50)"),
+            ("password_hash", "VARCHAR(255)"),
+            ("must_change_password", "BOOLEAN DEFAULT TRUE"),
             ("dept_code", "VARCHAR(20) DEFAULT 'GEN'"),
             ("class_year", "VARCHAR(80) DEFAULT '1st Std'"),
             ("previous_percentage", "VARCHAR(40) DEFAULT ''"),
@@ -144,6 +209,12 @@ def _ensure_missing_columns() -> None:
         "faculty_categories": [
             ("description", "VARCHAR(220) DEFAULT 'Teaching & Academic Faculty'"),
             ("created_by", "VARCHAR(120) DEFAULT 'Admin'"),
+        ],
+        "otp_requests": [
+            ("attempts", "INTEGER DEFAULT 0"),
+        ],
+        "password_reset_otps": [
+            ("attempts", "INTEGER DEFAULT 0"),
         ],
     }
 
@@ -267,37 +338,45 @@ def _seed_initial_data(db: Session) -> None:
     _seed_default_classes(db)
     _seed_default_faculty_categories(db)
 
-    if db.query(StaffUser).count() == 0:
+    admin_pass = settings.DEFAULT_ADMIN_PASSWORD or os.getenv("DEFAULT_ADMIN_PASSWORD", "").strip()
+    faculty_pass = settings.DEFAULT_FACULTY_PASSWORD or os.getenv("DEFAULT_FACULTY_PASSWORD", "").strip()
+
+    if db.query(StaffUser).count() == 0 and admin_pass and faculty_pass:
         db.add_all([
             StaffUser(
                 full_name="Dr. A. Deshmukh (Office Admin)",
                 email="admin@bgc.edu.in",
                 phone="9823010001",
-                password_hash=hash_password("Admin@BGC2026"),
+                password_hash=hash_password(admin_pass),
                 role="admin",
                 faculty_category="HOD (Head of Department)",
                 department="Central Administration",
+                must_change_password=True,
             ),
             StaffUser(
                 full_name="Prof. S. Kulkarni",
                 email="faculty.cs@bgc.edu.in",
                 phone="9823010002",
-                password_hash=hash_password("Faculty@BGC2026"),
+                password_hash=hash_password(faculty_pass),
                 role="faculty",
                 faculty_category="Assistant Professor",
                 department="Computer Science",
+                must_change_password=True,
             ),
             StaffUser(
                 full_name="Prof. M. Deshpande",
                 email="faculty.com@bgc.edu.in",
                 phone="9823010003",
-                password_hash=hash_password("Faculty@BGC2026"),
+                password_hash=hash_password(faculty_pass),
                 role="faculty",
                 faculty_category="Associate Professor",
                 department="Commerce",
+                must_change_password=True,
             ),
         ])
         db.commit()
+
+    student_pass = settings.DEFAULT_STUDENT_PASSWORD or os.getenv("DEFAULT_STUDENT_PASSWORD", "").strip()
 
     if db.query(AdmissionInquiry).count() == 0:
         db.add_all([
@@ -306,6 +385,8 @@ def _seed_initial_data(db: Session) -> None:
                 roll_number="BGC-BCS-SY-2026-01",
                 full_name="Rohan Shinde",
                 phone="9850112233",
+                password_hash=hash_password(student_pass or "9850112233"),
+                must_change_password=True,
                 department="Computer Science",
                 dept_code="BCS",
                 class_year="SY",
@@ -319,6 +400,8 @@ def _seed_initial_data(db: Session) -> None:
                 roll_number=None,
                 full_name="Snehal Pawar",
                 phone="9850112244",
+                password_hash=hash_password(student_pass or "9850112244"),
+                must_change_password=True,
                 department="Commerce",
                 dept_code="BCOM",
                 class_year="FY",
@@ -489,6 +572,8 @@ def _seed_initial_data(db: Session) -> None:
 
 @app.on_event("startup")
 def on_startup():
+    if not (settings.AUTH_SECRET_KEY or os.getenv("AUTH_SECRET_KEY", "").strip()):
+        raise RuntimeError("AUTH_SECRET_KEY environment variable must be set before starting the application")
     db = SessionLocal()
     try:
         _seed_initial_data(db)
@@ -501,9 +586,9 @@ def get_current_staff(authorization: str = Header(default=""), db: Session = Dep
         raise HTTPException(status_code=401, detail="Missing or invalid Bearer token")
     token = authorization.split(" ", 1)[1].strip()
     payload = decode_access_token(token)
-    if not payload or not payload.get("sub"):
+    if not payload or not payload.get("email"):
         raise HTTPException(status_code=401, detail="Session expired or invalid token")
-    user = db.query(StaffUser).filter(StaffUser.email == payload["sub"], StaffUser.is_active == True).first()  # noqa: E712
+    user = db.query(StaffUser).filter(StaffUser.email == payload["email"], StaffUser.is_active == True).first()  # noqa: E712
     if not user:
         raise HTTPException(status_code=401, detail="Staff account not found or inactive")
     return user
@@ -557,10 +642,17 @@ def unified_login(payload: UnifiedLoginRequest, db: Session = Depends(get_db)):
         staff = db.query(StaffUser).filter(StaffUser.email.ilike(ident), StaffUser.is_active == True).first()  # noqa: E712
         if not staff or not verify_password(secret, staff.password_hash):
             raise HTTPException(status_code=401, detail="Invalid staff/admin email or password")
-        token = create_access_token({"sub": staff.email, "role": staff.role, "department": staff.department})
+        token = create_access_token(
+            user_id=staff.id,
+            email=staff.email,
+            role=staff.role,
+            name=staff.full_name,
+            department=staff.department,
+        )
         return {
             "account_type": "staff",
             "access_token": token,
+            "must_change_password": bool(getattr(staff, "must_change_password", False)),
             "user": {
                 "id": staff.id,
                 "full_name": staff.full_name,
@@ -568,6 +660,7 @@ def unified_login(payload: UnifiedLoginRequest, db: Session = Depends(get_db)):
                 "role": staff.role,
                 "faculty_category": staff.faculty_category or "Assistant Professor",
                 "department": staff.department,
+                "must_change_password": bool(getattr(staff, "must_change_password", False)),
             },
         }
 
@@ -576,19 +669,39 @@ def unified_login(payload: UnifiedLoginRequest, db: Session = Depends(get_db)):
         .filter(AdmissionInquiry.roll_number.ilike(ident), AdmissionInquiry.status == "Admitted")
         .first()
     )
-    if not student or student.phone.strip() != secret:
-        raise HTTPException(status_code=401, detail="Invalid Roll ID or registered mobile number")
+    if not student or not _verify_student_secret(student, secret):
+        raise HTTPException(status_code=401, detail="Invalid Roll ID or password")
 
+    if not getattr(student, "password_hash", None):
+        student.password_hash = hash_password(secret)
+        db.commit()
+
+    must_change = bool(getattr(student, "must_change_password", True))
     return {
         "account_type": "student",
+        "must_change_password": must_change,
         "student": {
             "name": student.full_name,
             "roll_id": student.roll_number,
             "department": student.department,
             "class_year": student.class_year,
             "program": student.program,
+            "must_change_password": must_change,
         },
     }
+
+
+@app.post("/api/student/change-password")
+def student_change_password(payload: StudentSelfPasswordChange, db: Session = Depends(get_db)):
+    clean_new = payload.new_password.strip()
+    if len(clean_new) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
+
+    student = _get_verified_student(payload.roll_number, payload.current_secret, db)
+    student.password_hash = hash_password(clean_new)
+    student.must_change_password = False
+    db.commit()
+    return {"updated": True, "must_change_password": False, "message": "Password updated successfully"}
 
 
 @app.post("/api/auth/forgot-password/request-otp")
@@ -625,14 +738,26 @@ def list_lectures(department: str | None = None, db: Session = Depends(get_db)):
 
 
 @app.get("/api/lectures/{lecture_id}/doubts")
-def get_lecture_doubts(lecture_id: int, student_roll: str | None = None, db: Session = Depends(get_db)):
+def get_lecture_doubts(
+    lecture_id: int,
+    student_roll: str = Query(..., min_length=2),
+    student_secret: str = Query(..., min_length=4),
+    db: Session = Depends(get_db),
+):
+    student = _get_verified_student(student_roll, student_secret, db)
     lecture = db.query(LiveLecture).filter(LiveLecture.id == lecture_id).first()
     if not lecture:
         raise HTTPException(status_code=404, detail="Lecture not found")
-    q = db.query(LectureDoubt).filter(LectureDoubt.lecture_id == lecture_id)
-    if student_roll and student_roll.strip():
-        q = q.filter(LectureDoubt.student_roll.ilike(student_roll.strip()))
-    doubts = q.order_by(LectureDoubt.id.desc()).all()
+
+    doubts = (
+        db.query(LectureDoubt)
+        .filter(
+            LectureDoubt.lecture_id == lecture_id,
+            LectureDoubt.student_roll.ilike(student.roll_number),
+        )
+        .order_by(LectureDoubt.id.desc())
+        .all()
+    )
     return {
         "lecture": {"id": lecture.id, "subject": lecture.subject, "course_class": lecture.course_class},
         "doubts": [
@@ -652,15 +777,21 @@ def get_lecture_doubts(lecture_id: int, student_roll: str | None = None, db: Ses
 
 
 @app.post("/api/lectures/{lecture_id}/doubts")
-def create_lecture_doubt(lecture_id: int, payload: DoubtCreate, db: Session = Depends(get_db)):
+def create_lecture_doubt(
+    lecture_id: int,
+    payload: DoubtCreate,
+    student_secret: str = Query(..., min_length=4),
+    db: Session = Depends(get_db),
+):
+    student = _get_verified_student(payload.student_roll, student_secret, db)
     lecture = db.query(LiveLecture).filter(LiveLecture.id == lecture_id).first()
     if not lecture:
         raise HTTPException(status_code=404, detail="Lecture not found")
     doubt = LectureDoubt(
         lecture_id=lecture_id,
-        student_roll=payload.student_roll.strip(),
-        student_name=payload.student_name.strip(),
-        student_class=payload.student_class.strip(),
+        student_roll=student.roll_number,
+        student_name=student.full_name,
+        student_class=(payload.student_class or student.class_year or "").strip(),
         topic_name=payload.topic_name.strip(),
         question=payload.question.strip(),
     )
@@ -747,10 +878,13 @@ def create_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
     try:
         seq = db.query(AdmissionInquiry).count() + 1
         ref_code = f"BGC-2026-{seq:04d}"
+        default_stu_pass = settings.DEFAULT_STUDENT_PASSWORD or os.getenv("DEFAULT_STUDENT_PASSWORD", "").strip()
         row = AdmissionInquiry(
             ref_code=ref_code,
             full_name=payload.full_name.strip(),
             phone=payload.phone.strip(),
+            password_hash=hash_password(default_stu_pass or payload.phone.strip()),
+            must_change_password=True,
             department=payload.department.strip(),
             dept_code=(payload.dept_code or "GEN").strip().upper(),
             class_year=(payload.class_year or "1st Std").strip(),
@@ -769,16 +903,21 @@ def create_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/api/admissions/track")
-def track_admission(q: str = Query(..., min_length=2), db: Session = Depends(get_db)):
-    term = q.strip()
+def track_admission(
+    ref_id: str = Query(..., min_length=3),
+    phone: str = Query(..., min_length=7),
+    db: Session = Depends(get_db),
+):
+    clean_ref = ref_id.strip()
+    clean_phone = phone.strip()
     row = (
         db.query(AdmissionInquiry)
-        .filter((AdmissionInquiry.ref_code.ilike(term)) | (AdmissionInquiry.phone == term) | (AdmissionInquiry.roll_number.ilike(term)))
+        .filter(AdmissionInquiry.ref_code.ilike(clean_ref), AdmissionInquiry.phone == clean_phone)
         .order_by(AdmissionInquiry.id.desc())
         .first()
     )
     if not row:
-        raise HTTPException(status_code=404, detail="No admission record found for this Reference ID or Mobile")
+        raise HTTPException(status_code=404, detail="No matching admission record found for this Reference ID and Mobile")
     return {
         "ref_id": row.ref_code,
         "full_name": row.full_name,
@@ -798,11 +937,13 @@ async def chat_endpoint(payload: ChatRequest, db: Session = Depends(get_db)):
 # ==================== STUDENT ACADEMIC ENDPOINTS ====================
 
 @app.get("/api/student/academics")
-def get_student_academics(roll_id: str = Query(..., min_length=3), db: Session = Depends(get_db)):
-    roll = roll_id.strip()
-    student = db.query(AdmissionInquiry).filter(AdmissionInquiry.roll_number.ilike(roll)).first()
-    if not student:
-        raise HTTPException(status_code=404, detail="Student not found")
+def get_student_academics(
+    roll_id: str = Query(..., min_length=3),
+    secret: str = Query(..., min_length=4),
+    db: Session = Depends(get_db),
+):
+    student = _get_verified_student(roll_id, secret, db)
+    roll = student.roll_number
 
     att_rows = db.query(AttendanceRecord).filter(AttendanceRecord.student_roll.ilike(roll)).all()
     present_cnt = sum(1 for a in att_rows if a.status.lower() == "present")
@@ -810,12 +951,17 @@ def get_student_academics(roll_id: str = Query(..., min_length=3), db: Session =
     att_pct = round((present_cnt / total_cnt) * 100, 1) if total_cnt > 0 else 0.0
 
     marks_rows = db.query(StudentMark).filter(StudentMark.student_roll.ilike(roll)).all()
-    assign_rows = (
+    stu_class = (student.class_year or "").strip().lower()
+    all_dept_assigns = (
         db.query(AssignmentItem)
         .filter(AssignmentItem.department.ilike(student.department))
         .order_by(AssignmentItem.id.desc())
         .all()
     )
+    assign_rows = [
+        w for w in all_dept_assigns
+        if not stu_class or stu_class in (w.course_class or "").strip().lower() or (w.course_class or "").strip().lower() in stu_class
+    ]
 
     return {
         "student": {
@@ -825,6 +971,7 @@ def get_student_academics(roll_id: str = Query(..., min_length=3), db: Session =
             "class_year": student.class_year,
             "program": student.program,
             "status": student.status,
+            "must_change_password": bool(getattr(student, "must_change_password", True)),
         },
         "attendance": {
             "present": present_cnt,
@@ -951,10 +1098,9 @@ async def staff_upload_material_file(
     user: StaffUser = Depends(get_current_staff),
     db: Session = Depends(get_db),
 ):
-    ext = os.path.splitext(file.filename or "notes.pdf")[1] or ".pdf"
+    content, ext = await _validate_and_read_upload(file)
     safe_name = f"notes_{uuid.uuid4().hex[:10]}{ext}"
     out_path = os.path.join("frontend/uploads", safe_name)
-    content = await file.read()
     with open(out_path, "wb") as f:
         f.write(content)
 
@@ -1176,6 +1322,7 @@ def admin_list_staff(user: StaffUser = Depends(require_admin), db: Session = Dep
             "faculty_category": u.faculty_category or "Assistant Professor",
             "department": u.department,
             "is_active": u.is_active,
+            "must_change_password": bool(getattr(u, "must_change_password", False)),
         }
         for u in rows
     ]
@@ -1194,6 +1341,7 @@ def admin_create_staff(payload: StaffCreate, user: StaffUser = Depends(require_a
         role=payload.role.strip().lower(),
         faculty_category=(payload.faculty_category or "Assistant Professor").strip(),
         department=payload.department.strip(),
+        must_change_password=True,
     )
     db.add(staff)
     db.commit()
@@ -1207,6 +1355,7 @@ def admin_set_staff_password(staff_id: int, payload: StaffPasswordUpdate, user: 
     if not staff:
         raise HTTPException(status_code=404, detail="Staff user not found")
     staff.password_hash = hash_password(payload.new_password.strip())
+    staff.must_change_password = True
     db.commit()
     return {"updated": True}
 
@@ -1215,8 +1364,8 @@ def admin_set_staff_password(staff_id: int, payload: StaffPasswordUpdate, user: 
 def admin_set_student_password(payload: StudentPasswordUpdate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
     clean_roll = payload.roll_number.strip()
     clean_secret = payload.new_password.strip()
-    if len(clean_secret) < 4:
-        raise HTTPException(status_code=400, detail="Password / mobile must be at least 4 characters")
+    if len(clean_secret) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
 
     student = (
         db.query(AdmissionInquiry)
@@ -1227,7 +1376,8 @@ def admin_set_student_password(payload: StudentPasswordUpdate, user: StaffUser =
     if not student:
         raise HTTPException(status_code=404, detail="Student with this Roll Number not found")
 
-    student.phone = clean_secret
+    student.password_hash = hash_password(clean_secret)
+    student.must_change_password = True
     db.commit()
     return {"updated": True, "roll_number": student.roll_number}
 
@@ -1262,6 +1412,7 @@ def admin_list_inquiries(user: StaffUser = Depends(require_admin), db: Session =
             "status": r.status,
             "roll_number": r.roll_number,
             "admin_remark": getattr(r, "admin_remark", "") or "",
+            "must_change_password": bool(getattr(r, "must_change_password", True)),
         }
         for r in rows
     ]
@@ -1311,9 +1462,14 @@ def admin_update_inquiry(inquiry_id: int, payload: InquiryStatusUpdate, user: St
         row.admin_remark = payload.admin_remark.strip()
 
     row.status = payload.status.strip()
-    if row.status == "Admitted" and not row.roll_number:
-        code_part = "".join(ch for ch in (row.class_year or "").upper() if ch.isalnum())[:6] or "CLS"
-        row.roll_number = f"BGC-{row.dept_code}-{code_part}-2026-{row.id:02d}"
+    if row.status == "Admitted":
+        if not row.roll_number:
+            code_part = "".join(ch for ch in (row.class_year or "").upper() if ch.isalnum())[:6] or "CLS"
+            row.roll_number = f"BGC-{row.dept_code}-{code_part}-2026-{row.id:02d}"
+        if not getattr(row, "password_hash", None):
+            default_stu_pass = settings.DEFAULT_STUDENT_PASSWORD or os.getenv("DEFAULT_STUDENT_PASSWORD", "").strip()
+            row.password_hash = hash_password(default_stu_pass or row.phone.strip())
+            row.must_change_password = True
 
     db.commit()
     db.refresh(row)
@@ -1364,11 +1520,11 @@ async def admin_upload_event(
     user: StaffUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    ext = os.path.splitext(file.filename or "event.jpg")[1] or ".jpg"
+    content, ext = await _validate_and_read_upload(file)
     safe_name = f"event_{uuid.uuid4().hex[:10]}{ext}"
     out_path = os.path.join("frontend/uploads", safe_name)
     with open(out_path, "wb") as f:
-        f.write(await file.read())
+        f.write(content)
 
     ev = CampusEventPhoto(
         title=title.strip(),
@@ -1398,7 +1554,7 @@ def admin_delete_event(event_id: int, user: StaffUser = Depends(require_admin), 
 
 @app.get("/manifest.webmanifest")
 def serve_manifest():
-    return FileResponse("manifest.webmanifest", media_type="application/manifest+json")
+    return FileResponse("frontend/manifest.webmanifest", media_type="application/manifest+json")
 
 
 @app.get("/sw.js")
