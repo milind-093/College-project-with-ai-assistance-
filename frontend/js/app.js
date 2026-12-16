@@ -1,6 +1,7 @@
 let authToken = localStorage.getItem("bgc_token") || "";
 let currentUser = JSON.parse(localStorage.getItem("bgc_user") || "null");
 let currentStudent = JSON.parse(localStorage.getItem("bgc_student") || "null");
+let currentStudentSecret = sessionStorage.getItem("bgc_stu_secret") || "";
 let activeNoticeCategory = "ALL";
 let studentLectureScope = "std";
 let cachedStudentAcademics = null;
@@ -33,6 +34,30 @@ const FALLBACK_FACULTY_CATEGORIES = [
   { id: 5, name: "Lab Instructor / Demonstrator", description: "Practical lab & technical demonstration staff" },
   { id: 6, name: "Visiting / Guest Faculty", description: "Subject specialist & visiting lecturer" }
 ];
+
+function escapeHtml(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeUrl(url) {
+  const raw = String(url ?? "").trim();
+  if (!raw) return "#";
+  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.href;
+    }
+  } catch {
+    return "#";
+  }
+  return "#";
+}
 
 async function safeJson(res) {
   try {
@@ -96,13 +121,13 @@ function renderHeaderControls() {
   if (!box) return;
   if (currentUser) {
     box.innerHTML = `
-      <span class="session-badge">${currentUser.full_name} (${currentUser.role.toUpperCase()})</span>
+      <span class="session-badge">${escapeHtml(currentUser.full_name)} (${escapeHtml((currentUser.role || "").toUpperCase())})</span>
       <button type="button" class="btn btn-gold btn-sm" onclick="openActiveWorkspace()">Dashboard</button>
       <button type="button" class="btn btn-outline-light btn-sm" onclick="logoutSession()">Logout</button>
     `;
   } else if (currentStudent) {
     box.innerHTML = `
-      <span class="session-badge">${currentStudent.name} (${currentStudent.roll_id})</span>
+      <span class="session-badge">${escapeHtml(currentStudent.name)} (${escapeHtml(currentStudent.roll_id)})</span>
       <button type="button" class="btn btn-gold btn-sm" onclick="openActiveWorkspace()">Dashboard</button>
       <button type="button" class="btn btn-outline-light btn-sm" onclick="logoutSession()">Logout</button>
     `;
@@ -131,9 +156,11 @@ function logoutSession() {
   authToken = "";
   currentUser = null;
   currentStudent = null;
+  currentStudentSecret = "";
   localStorage.removeItem("bgc_token");
   localStorage.removeItem("bgc_user");
   localStorage.removeItem("bgc_student");
+  sessionStorage.removeItem("bgc_stu_secret");
   renderHeaderControls();
   backToHome();
 }
@@ -180,14 +207,18 @@ async function submitUnifiedLogin(e) {
       authToken = data.access_token;
       currentUser = data.user;
       currentStudent = null;
+      currentStudentSecret = "";
       localStorage.setItem("bgc_token", authToken);
       localStorage.setItem("bgc_user", JSON.stringify(currentUser));
       localStorage.removeItem("bgc_student");
+      sessionStorage.removeItem("bgc_stu_secret");
     } else {
       currentStudent = data.student;
+      currentStudentSecret = secret;
       currentUser = null;
       authToken = "";
       localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
+      sessionStorage.setItem("bgc_stu_secret", currentStudentSecret);
       localStorage.removeItem("bgc_user");
       localStorage.removeItem("bgc_token");
     }
@@ -196,6 +227,49 @@ async function submitUnifiedLogin(e) {
   } catch {
     setLoginError("Unable to reach the server. Please check if backend service is running.");
   }
+}
+
+async function submitStudentPasswordChange(e) {
+  e.preventDefault();
+  const msgEl = document.getElementById("stu-pass-msg");
+  const newPass = document.getElementById("stu-new-pass")?.value.trim() || "";
+  const confirmPass = document.getElementById("stu-confirm-pass")?.value.trim() || "";
+
+  if (newPass.length < 6) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#DC2626;">Password must be at least 6 characters.</span>`;
+    return;
+  }
+  if (newPass !== confirmPass) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#DC2626;">New password and confirmation do not match.</span>`;
+    return;
+  }
+  if (!currentStudent || !currentStudentSecret) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#DC2626;">Please log in again to update your password.</span>`;
+    return;
+  }
+
+  const res = await fetch("/api/student/change-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      roll_number: currentStudent.roll_id,
+      current_secret: currentStudentSecret,
+      new_password: newPass
+    })
+  });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    if (msgEl) msgEl.innerHTML = `<span style="color:#DC2626;">${escapeHtml(data.detail || "Password update failed")}</span>`;
+    return;
+  }
+
+  currentStudentSecret = newPass;
+  currentStudent.must_change_password = false;
+  sessionStorage.setItem("bgc_stu_secret", currentStudentSecret);
+  localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
+  e.target.reset();
+  if (msgEl) msgEl.innerHTML = `<span style="color:#065F46;">${escapeHtml(data.message || "Password updated.")}</span>`;
+  await refreshStudentWorkspace();
 }
 
 async function requestStaffOtp(e) {
@@ -215,7 +289,7 @@ async function requestStaffOtp(e) {
       return;
     }
     document.getElementById("verify-otp-form")?.classList.remove("hidden");
-    msg.textContent = data.message || (data.demo_otp ? `Demo OTP: ${data.demo_otp}` : "OTP sent");
+    msg.textContent = data.message || "6-digit OTP sent to your registered email address.";
   } catch {
     msg.textContent = "Network error while requesting OTP.";
   }
@@ -244,7 +318,7 @@ async function verifyOtpAndReset(e) {
 
 function renderClassDropdownsAndList() {
   const optionsHtml = academicClassesCache
-    .map(c => `<option value="${c.name}">${c.name} — ${c.subject}</option>`)
+    .map(c => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)} — ${escapeHtml(c.subject)}</option>`)
     .join("");
 
   const admYearEl = document.getElementById("adm-year");
@@ -257,10 +331,10 @@ function renderClassDropdownsAndList() {
     listEl.innerHTML = academicClassesCache.map(c => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
         <div>
-          <strong>${c.name}</strong> • <span>${c.subject}</span><br/>
-          <small style="color:#6D28D9;">Teacher Screen: ${c.teacher_screen}</small>
+          <strong>${escapeHtml(c.name)}</strong> • <span>${escapeHtml(c.subject)}</span><br/>
+          <small style="color:#6D28D9;">Teacher Screen: ${escapeHtml(c.teacher_screen)}</small>
         </div>
-        ${c.id ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteClass(${c.id})">Delete</button>` : ""}
+        ${c.id ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteClass(${Number(c.id)})">Delete</button>` : ""}
       </div>
     `).join("");
   }
@@ -321,15 +395,15 @@ async function adminDeleteClass(classId) {
 function renderFacultyCategoryDropdownAndList() {
   const sel = document.getElementById("staff-category");
   if (sel && facultyCategoriesCache.length) {
-    sel.innerHTML = facultyCategoriesCache.map(r => `<option value="${r.name}">${r.name}</option>`).join("");
+    sel.innerHTML = facultyCategoriesCache.map(r => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`).join("");
   }
 
   const listEl = document.getElementById("ws-faculty-categories-list");
   if (listEl) {
     listEl.innerHTML = facultyCategoriesCache.map(r => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
-        <div><strong>${r.name}</strong><br/><small style="color:#64748B;">${r.description || ""}</small></div>
-        ${r.id ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteFacultyCategory(${r.id})">Delete</button>` : ""}
+        <div><strong>${escapeHtml(r.name)}</strong><br/><small style="color:#64748B;">${escapeHtml(r.description || "")}</small></div>
+        ${r.id ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteFacultyCategory(${Number(r.id)})">Delete</button>` : ""}
       </div>
     `).join("");
   }
@@ -385,13 +459,14 @@ async function loadEvents() {
   const hero = rows.find(r => r.featured_in_hero) || rows[0];
   if (hero) {
     const banner = document.getElementById("hero-banner");
+    const heroImgUrl = safeUrl(hero.image_url);
     if (banner) {
-      banner.style.backgroundImage = `linear-gradient(90deg, rgba(24,14,52,0.88), rgba(24,14,52,0.45)), url('${hero.image_url}')`;
+      banner.style.backgroundImage = `linear-gradient(90deg, rgba(24,14,52,0.88), rgba(24,14,52,0.45)), url('${escapeHtml(heroImgUrl)}')`;
       banner.innerHTML = `
         <div class="hero-content">
-          <div class="hero-tag">${hero.tag || "CAMPUS HIGHLIGHT"}</div>
-          <h2>${hero.title}</h2>
-          <p>${hero.description || ""}</p>
+          <div class="hero-tag">${escapeHtml(hero.tag || "CAMPUS HIGHLIGHT")}</div>
+          <h2>${escapeHtml(hero.title)}</h2>
+          <p>${escapeHtml(hero.description || "")}</p>
           <a href="#events-gallery-section" class="btn btn-gold">VIEW CAMPUS EVENTS →</a>
         </div>
       `;
@@ -399,17 +474,20 @@ async function loadEvents() {
   }
   const grid = document.getElementById("events-grid");
   if (grid) {
-    grid.innerHTML = rows.map(ev => `
+    grid.innerHTML = rows.map(ev => {
+      const imgUrl = safeUrl(ev.image_url);
+      return `
       <div class="event-card">
-        <img src="${ev.image_url}" alt="${ev.title}" />
+        <img src="${escapeHtml(imgUrl)}" alt="${escapeHtml(ev.title)}" />
         <div class="event-body">
-          <span class="tag-pill">${ev.tag || "Event"}</span>
-          <h4>${ev.title}</h4>
-          <p>${ev.description || ""}</p>
-          <a href="${ev.image_url}" download class="btn btn-outline btn-sm">↓ Download Photo</a>
+          <span class="tag-pill">${escapeHtml(ev.tag || "Event")}</span>
+          <h4>${escapeHtml(ev.title)}</h4>
+          <p>${escapeHtml(ev.description || "")}</p>
+          <a href="${escapeHtml(imgUrl)}" download class="btn btn-outline btn-sm">↓ Download Photo</a>
         </div>
       </div>
-    `).join("");
+    `;
+    }).join("");
   }
 }
 
@@ -421,9 +499,9 @@ async function loadCalendar() {
   if (el && Array.isArray(rows)) {
     el.innerHTML = rows.map(c => `
       <div class="list-item">
-        <strong>${c.event_date} • ${c.event_type}</strong>
-        <div>${c.title}</div>
-        <small>${c.details || ""}</small>
+        <strong>${escapeHtml(c.event_date)} • ${escapeHtml(c.event_type)}</strong>
+        <div>${escapeHtml(c.title)}</div>
+        <small>${escapeHtml(c.details || "")}</small>
       </div>
     `).join("");
   }
@@ -439,9 +517,9 @@ async function loadNotices(category = "ALL") {
   if (el && Array.isArray(rows)) {
     el.innerHTML = rows.map(n => `
       <div class="info-card">
-        <span class="tag-pill">${n.category} • ${n.badge || "NEW"}</span>
-        <h4>${n.title}</h4>
-        <p>${n.description}</p>
+        <span class="tag-pill">${escapeHtml(n.category)} • ${escapeHtml(n.badge || "NEW")}</span>
+        <h4>${escapeHtml(n.title)}</h4>
+        <p>${escapeHtml(n.description)}</p>
       </div>
     `).join("");
   }
@@ -454,19 +532,23 @@ function filterNotices(cat, btn) {
 }
 
 async function trackAdmissionStatus() {
-  const q = document.getElementById("track-query").value.trim();
+  const refVal = document.getElementById("track-ref")?.value.trim() || "";
+  const phoneVal = document.getElementById("track-phone")?.value.trim() || "";
   const box = document.getElementById("track-result");
-  if (!q) return;
-  const res = await fetch(`/api/admissions/track?q=${encodeURIComponent(q)}`);
+  if (!refVal || !phoneVal) {
+    if (box) box.innerHTML = `<span style="color:#DC2626;">Please enter both Reference ID and Registered Mobile Number.</span>`;
+    return;
+  }
+  const res = await fetch(`/api/admissions/track?ref_id=${encodeURIComponent(refVal)}&phone=${encodeURIComponent(phoneVal)}`);
   const data = await safeJson(res);
   if (!res.ok) {
-    box.innerHTML = `<span style="color:#DC2626;">${data.detail || "Not found"}</span>`;
+    box.innerHTML = `<span style="color:#DC2626;">${escapeHtml(data.detail || "Not found")}</span>`;
     return;
   }
   box.innerHTML = `
-    <strong>${data.full_name}</strong> (${data.ref_id}) — <b>${data.status}</b><br/>
-    Class/Program: ${data.class_year} • ${data.program}
-    ${data.roll_number ? `<br/><b>Roll ID:</b> ${data.roll_number}` : ""}
+    <strong>${escapeHtml(data.full_name)}</strong> (${escapeHtml(data.ref_id)}) — <b>${escapeHtml(data.status)}</b><br/>
+    Class/Program: ${escapeHtml(data.class_year)} • ${escapeHtml(data.program)}
+    ${data.roll_number ? `<br/><b>Roll ID:</b> ${escapeHtml(data.roll_number)}` : ""}
   `;
 }
 
@@ -492,12 +574,12 @@ async function submitInquiry(e) {
     const data = await safeJson(res);
     if (res.ok) {
       e.target.reset();
-      if (fb) fb.innerHTML = `<span style="color:#065F46;">Application submitted! Reference ID: <strong>${data.application_ref}</strong></span>`;
+      if (fb) fb.innerHTML = `<span style="color:#065F46;">Application submitted! Reference ID: <strong>${escapeHtml(data.application_ref)}</strong></span>`;
     } else {
       const detailText = Array.isArray(data.detail)
         ? data.detail.map(err => `${err.loc?.slice(-1)[0] || "field"}: ${err.msg}`).join(" • ")
         : (data.detail || `Submission failed (HTTP ${res.status})`);
-      if (fb) fb.innerHTML = `<span style="color:#DC2626;font-weight:600;">${detailText}</span>`;
+      if (fb) fb.innerHTML = `<span style="color:#DC2626;font-weight:600;">${escapeHtml(detailText)}</span>`;
     }
   } catch {
     if (fb) fb.innerHTML = `<span style="color:#DC2626;font-weight:600;">Network error while submitting application.</span>`;
@@ -506,13 +588,26 @@ async function submitInquiry(e) {
 
 async function refreshStudentWorkspace() {
   if (!currentStudent) return;
-  document.getElementById("stu-ws-kicker").textContent = `STUDENT PORTAL • ${currentStudent.department.toUpperCase()}`;
+  if (!currentStudentSecret) {
+    logoutSession();
+    openLoginModal();
+    setLoginError("Please sign in again to access your student records.");
+    return;
+  }
+
+  document.getElementById("stu-ws-kicker").textContent = `STUDENT PORTAL • ${(currentStudent.department || "").toUpperCase()}`;
   document.getElementById("stu-ws-title").textContent = `${currentStudent.name} (${currentStudent.roll_id})`;
 
   const [acadRes, lecRes] = await Promise.all([
-    fetch(`/api/student/academics?roll_id=${encodeURIComponent(currentStudent.roll_id)}`),
-    fetch(`/api/lectures?department=${encodeURIComponent(currentStudent.department)}`)
+    fetch(`/api/student/academics?roll_id=${encodeURIComponent(currentStudent.roll_id)}&secret=${encodeURIComponent(currentStudentSecret)}`),
+    fetch(`/api/lectures?department=${encodeURIComponent(currentStudent.department || "")}`)
   ]);
+  if (acadRes.status === 401) {
+    logoutSession();
+    openLoginModal();
+    setLoginError("Student session expired or password changed. Please sign in again.");
+    return;
+  }
   if (acadRes.ok) cachedStudentAcademics = await safeJson(acadRes);
   if (lecRes.ok) cachedStudentLectures = await safeJson(lecRes);
 
@@ -532,13 +627,18 @@ function renderStudentDashboard() {
   const s = acad.student;
   const clsInfo = academicClassesCache.find(c => c.name.toLowerCase() === (s.class_year || "").toLowerCase());
 
+  const forceBanner = document.getElementById("stu-force-pass-banner");
+  if (forceBanner) {
+    forceBanner.classList.toggle("hidden", !Boolean(s.must_change_password));
+  }
+
   document.getElementById("stu-digital-pass").innerHTML = `
     <div>
       <div class="pass-kicker">PDEA'S BABURAOJI GHOLAP COLLEGE • DIGITAL STUDENT PASS</div>
-      <h3>${s.name}</h3>
-      <p>Roll ID: ${s.roll_id} • Dept: ${s.department} • Class/Std: ${s.class_year} ${clsInfo ? `(${clsInfo.subject})` : ""}</p>
+      <h3>${escapeHtml(s.name)}</h3>
+      <p>Roll ID: ${escapeHtml(s.roll_id)} • Dept: ${escapeHtml(s.department)} • Class/Std: ${escapeHtml(s.class_year)} ${clsInfo ? `(${escapeHtml(clsInfo.subject)})` : ""}</p>
     </div>
-    <span class="pass-badge">Std: ${s.class_year}</span>
+    <span class="pass-badge">Std: ${escapeHtml(s.class_year)}</span>
   `;
 
   const avgMarks = acad.marks.length
@@ -546,10 +646,10 @@ function renderStudentDashboard() {
     : "0.0";
 
   document.getElementById("stu-kpi-row").innerHTML = `
-    <div class="kpi-item"><strong>${acad.attendance.percentage}%</strong><span>Attendance (${acad.attendance.present}/${acad.attendance.total})</span></div>
-    <div class="kpi-item"><strong>${avgMarks}%</strong><span>Internal / Practical Avg</span></div>
-    <div class="kpi-item"><strong>${acad.assignments.length}</strong><span>Active Assignments</span></div>
-    <div class="kpi-item"><strong>${cachedStudentLectures.length}</strong><span>Live Class Call Rooms</span></div>
+    <div class="kpi-item"><strong>${escapeHtml(acad.attendance.percentage)}%</strong><span>Attendance (${Number(acad.attendance.present)}/${Number(acad.attendance.total)})</span></div>
+    <div class="kpi-item"><strong>${escapeHtml(avgMarks)}%</strong><span>Internal / Practical Avg</span></div>
+    <div class="kpi-item"><strong>${Number(acad.assignments.length)}</strong><span>Active Assignments</span></div>
+    <div class="kpi-item"><strong>${Number(cachedStudentLectures.length)}</strong><span>Live Class Call Rooms</span></div>
   `;
 
   const filteredLectures = studentLectureScope === "std"
@@ -557,43 +657,52 @@ function renderStudentDashboard() {
     : cachedStudentLectures;
   const listToShow = filteredLectures.length ? filteredLectures : cachedStudentLectures;
 
-  document.getElementById("stu-lectures-list").innerHTML = listToShow.map(l => `
+  document.getElementById("stu-lectures-list").innerHTML = listToShow.map(l => {
+    const meetUrl = safeUrl(l.meeting_link);
+    return `
     <div class="list-item">
-      <strong>${l.subject}</strong> <span class="tag-pill">${l.course_class}</span>
-      <div>Faculty: ${l.teacher_name} • ${l.time_slot} • ${l.room_no}</div>
+      <strong>${escapeHtml(l.subject)}</strong> <span class="tag-pill">${escapeHtml(l.course_class)}</span>
+      <div>Faculty: ${escapeHtml(l.teacher_name)} • ${escapeHtml(l.time_slot)} • ${escapeHtml(l.room_no)}</div>
       <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">
-        <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">Google Meet</a>
-        <button type="button" class="btn btn-outline btn-sm" onclick="openStudentDoubtRoom(${l.id}, '${l.subject.replace(/'/g, "\\'")}')">Doubt Room (${l.doubt_count || 0})</button>
+        <a href="${escapeHtml(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-purple btn-sm">Google Meet</a>
+        <button type="button" class="btn btn-outline btn-sm" data-lec-id="${Number(l.id)}" data-lec-subj="${escapeHtml(l.subject)}" onclick="openStudentDoubtRoom(Number(this.dataset.lecId), this.dataset.lecSubj)">Doubt Room (${Number(l.doubt_count || 0)})</button>
       </div>
     </div>
-  `).join("") || "<p>No lectures scheduled.</p>";
+  `;
+  }).join("") || "<p>No lectures scheduled.</p>";
 
   document.getElementById("stu-attendance-marks").innerHTML = `
-    ${acad.attendance.records.map(r => `<div class="list-item"><b>${r.subject}</b> • ${r.date} — <span style="color:#059669;">${r.status}</span></div>`).join("")}
-    ${acad.marks.map(m => `<div class="list-item"><b>${m.subject}</b> (${m.exam_type}): <b>${m.marks_obtained} / ${m.max_marks}</b></div>`).join("")}
+    ${acad.attendance.records.map(r => `<div class="list-item"><b>${escapeHtml(r.subject)}</b> • ${escapeHtml(r.date)} — <span style="color:#059669;">${escapeHtml(r.status)}</span></div>`).join("")}
+    ${acad.marks.map(m => `<div class="list-item"><b>${escapeHtml(m.subject)}</b> (${escapeHtml(m.exam_type)}): <b>${escapeHtml(m.marks_obtained)} / ${escapeHtml(m.max_marks)}</b></div>`).join("")}
   `;
 
   document.getElementById("stu-assignments-list").innerHTML = acad.assignments.map(w => `
-    <div class="list-item"><strong>${w.title}</strong> (${w.course_class})<br/><small>Due: ${w.due_date} • ${w.description || ""}</small></div>
-  `).join("") || "<p>No assignments.</p>";
+    <div class="list-item"><strong>${escapeHtml(w.title)}</strong> (${escapeHtml(w.course_class)})<br/><small>Due: ${escapeHtml(w.due_date)} • ${escapeHtml(w.description || "")}</small></div>
+  `).join("") || "<p>No assignments for your class.</p>";
 
   fetch(`/api/materials?department=${encodeURIComponent(s.department)}`)
     .then(r => safeJson(r))
     .then(mats => {
       if (!Array.isArray(mats)) return;
       document.getElementById("stu-materials-list").innerHTML = `<h5>Study Notes</h5>` + mats.map(m => `
-        <div class="list-item"><strong>${m.title}</strong> <small>(${m.course_year})</small><br/><a href="${m.resource_link}" target="_blank">Open / Download Notes</a></div>
+        <div class="list-item"><strong>${escapeHtml(m.title)}</strong> <small>(${escapeHtml(m.course_year)})</small><br/><a href="${escapeHtml(safeUrl(m.resource_link))}" target="_blank" rel="noopener noreferrer">Open / Download Notes</a></div>
       `).join("");
     });
 }
 
 async function openStudentDoubtRoom(lectureId, subjectName) {
-  const res = await fetch(`/api/lectures/${lectureId}/doubts`);
+  const res = await fetch(
+    `/api/lectures/${lectureId}/doubts?student_roll=${encodeURIComponent(currentStudent.roll_id)}&student_secret=${encodeURIComponent(currentStudentSecret)}`
+  );
   const data = await safeJson(res);
   const box = document.getElementById("stu-doubt-box");
+  if (!res.ok) {
+    box.innerHTML = `<p style="color:#DC2626;">${escapeHtml(data.detail || "Unable to open doubt room.")}</p>`;
+    return;
+  }
   box.innerHTML = `
-    <h5>Doubt Room: ${subjectName}</h5>
-    <form class="form-grid" onsubmit="submitStudentDoubt(event, ${lectureId})">
+    <h5>Doubt Room: ${escapeHtml(subjectName)}</h5>
+    <form class="form-grid" onsubmit="submitStudentDoubt(event, ${Number(lectureId)})">
       <input id="dbt-topic" required placeholder="Topic Name *" />
       <textarea id="dbt-question" required placeholder="Ask your question..."></textarea>
       <button type="submit" class="btn btn-purple btn-sm">Post Doubt</button>
@@ -601,8 +710,8 @@ async function openStudentDoubtRoom(lectureId, subjectName) {
     <div style="margin-top:10px;">
       ${(data.doubts || []).map(d => `
         <div class="list-item">
-          <b>${d.topic_name}</b>: ${d.question}
-          ${d.teacher_reply ? `<div style="color:#059669;margin-top:4px;"><b>Reply:</b> ${d.teacher_reply}</div>` : `<small> • ${d.status}</small>`}
+          <b>${escapeHtml(d.topic_name)}</b>: ${escapeHtml(d.question)}
+          ${d.teacher_reply ? `<div style="color:#059669;margin-top:4px;"><b>Reply:</b> ${escapeHtml(d.teacher_reply)}</div>` : `<small> • ${escapeHtml(d.status)}</small>`}
         </div>
       `).join("")}
     </div>
@@ -611,17 +720,20 @@ async function openStudentDoubtRoom(lectureId, subjectName) {
 
 async function submitStudentDoubt(e, lectureId) {
   e.preventDefault();
-  await fetch(`/api/lectures/${lectureId}/doubts`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      student_roll: currentStudent.roll_id,
-      student_name: currentStudent.name,
-      student_class: currentStudent.class_year,
-      topic_name: document.getElementById("dbt-topic").value.trim(),
-      question: document.getElementById("dbt-question").value.trim()
-    })
-  });
+  await fetch(
+    `/api/lectures/${lectureId}/doubts?student_secret=${encodeURIComponent(currentStudentSecret)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        student_roll: currentStudent.roll_id,
+        student_name: currentStudent.name,
+        student_class: currentStudent.class_year,
+        topic_name: document.getElementById("dbt-topic").value.trim(),
+        question: document.getElementById("dbt-question").value.trim()
+      })
+    }
+  );
   await openStudentDoubtRoom(lectureId, "Lecture");
 }
 
@@ -640,12 +752,12 @@ function renderFacultyStudentsList(query = "") {
   if (!el) return;
 
   const searchHtml = `
-    <input id="fac-stu-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderFacultyStudentsList(this.value)" placeholder="Search Roll No. or Student Name..." style="margin-bottom:8px;" />
+    <input id="fac-stu-search" value="${escapeHtml(query)}" oninput="renderFacultyStudentsList(this.value)" placeholder="Search Roll No. or Student Name..." style="margin-bottom:8px;" />
     <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filtered.length} of ${cachedFacultyStudents.length} students ${q ? "(search active)" : "(Top 5)"}</div>
   `;
 
   const itemsHtml = filtered.map(s => `
-    <div class="list-item"><strong>${s.full_name}</strong> (${s.roll_number})<br/><small>${s.class_year} • ${s.phone}</small></div>
+    <div class="list-item"><strong>${escapeHtml(s.full_name)}</strong> (${escapeHtml(s.roll_number)})<br/><small>${escapeHtml(s.class_year)} • ${escapeHtml(s.phone)}</small></div>
   `).join("") || "<p>No matching students found.</p>";
 
   el.innerHTML = searchHtml + itemsHtml;
@@ -654,7 +766,7 @@ function renderFacultyStudentsList(query = "") {
 async function refreshFacultyWorkspace() {
   if (!currentUser || !authToken) return;
   const catLabel = currentUser.faculty_category || "Faculty";
-  document.getElementById("fac-ws-kicker").textContent = `FACULTY WORKSPACE • ${catLabel.toUpperCase()} • ${currentUser.department.toUpperCase()}`;
+  document.getElementById("fac-ws-kicker").textContent = `FACULTY WORKSPACE • ${catLabel.toUpperCase()} • ${(currentUser.department || "").toUpperCase()}`;
   document.getElementById("fac-ws-title").textContent = `${currentUser.full_name} — Faculty Dashboard`;
 
   const [stuRes, lecRes, dbtRes] = await Promise.all([
@@ -671,27 +783,30 @@ async function refreshFacultyWorkspace() {
 
   if (lecRes.ok) {
     const lecs = await safeJson(lecRes);
-    document.getElementById("fac-lectures-list").innerHTML = (lecs || []).map(l => `
+    document.getElementById("fac-lectures-list").innerHTML = (lecs || []).map(l => {
+      const meetUrl = safeUrl(l.meeting_link);
+      return `
       <div class="list-item">
-        <strong>${l.subject}</strong> (${l.course_class})<br/><small>${l.time_slot} • ${l.room_no}</small>
+        <strong>${escapeHtml(l.subject)}</strong> (${escapeHtml(l.course_class)})<br/><small>${escapeHtml(l.time_slot)} • ${escapeHtml(l.room_no)}</small>
         <div style="margin-top:6px;display:flex;gap:6px;">
-          <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">Start / Join Meet</a>
-          <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard?.writeText('${l.meeting_link}')">Copy Link</button>
-          <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="facultyDeleteLecture(${l.id})">Delete</button>
+          <a href="${escapeHtml(meetUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-purple btn-sm">Start / Join Meet</a>
+          <button type="button" class="btn btn-outline btn-sm" data-meet-link="${escapeHtml(meetUrl)}" onclick="navigator.clipboard?.writeText(this.dataset.meetLink)">Copy Link</button>
+          <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="facultyDeleteLecture(${Number(l.id)})">Delete</button>
         </div>
       </div>
-    `).join("");
+    `;
+    }).join("");
   }
 
   if (dbtRes.ok) {
     const doubts = await safeJson(dbtRes);
     document.getElementById("fac-doubts-list").innerHTML = (doubts || []).map(d => `
       <div class="list-item">
-        <b>${d.student_name}</b> (${d.topic_name}): ${d.question}
-        ${d.teacher_reply ? `<div style="color:#059669;">Reply: ${d.teacher_reply}</div>` : `
+        <b>${escapeHtml(d.student_name)}</b> (${escapeHtml(d.topic_name)}): ${escapeHtml(d.question)}
+        ${d.teacher_reply ? `<div style="color:#059669;">Reply: ${escapeHtml(d.teacher_reply)}</div>` : `
           <div style="display:flex;gap:6px;margin-top:6px;">
-            <input id="reply-inp-${d.id}" placeholder="Write reply..." />
-            <button type="button" class="btn btn-purple btn-sm" onclick="facultyReplyDoubt(${d.id})">Reply</button>
+            <input id="reply-inp-${Number(d.id)}" placeholder="Write reply..." />
+            <button type="button" class="btn btn-purple btn-sm" onclick="facultyReplyDoubt(${Number(d.id)})">Reply</button>
           </div>
         `}
       </div>
@@ -798,11 +913,16 @@ async function facultyUploadNoteFile(e) {
   fd.append("course_year", document.getElementById("ntf-year").value.trim());
   fd.append("subject", document.getElementById("ntf-subject").value.trim());
   fd.append("file", document.getElementById("ntf-file").files[0]);
-  await fetch("/api/staff/materials/upload", {
+  const res = await fetch("/api/staff/materials/upload", {
     method: "POST",
     headers: { Authorization: `Bearer ${authToken}` },
     body: fd
   });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Upload failed");
+    return;
+  }
   e.target.reset();
   alert("Notes file uploaded!");
 }
@@ -834,16 +954,16 @@ function renderAdminAdmittedAndInquiries(query = "") {
   const admEl = document.getElementById("admin-admitted-list");
   if (admEl) {
     admEl.innerHTML = `
-      <input id="admin-adm-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Roll No., Name or Ref ID..." style="margin-bottom:8px;" />
+      <input id="admin-adm-search" value="${escapeHtml(query)}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Roll No., Name or Ref ID..." style="margin-bottom:8px;" />
       <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Total Admitted: ${admittedAll.length} • Showing ${filteredAdmitted.length} ${q ? "(search active)" : "(Top 5)"}</div>
       ${filteredAdmitted.map(s => `
         <div class="list-item">
           <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-            <strong>${s.roll_number || s.ref}</strong> • ${s.full_name}
+            <strong>${escapeHtml(s.roll_number || s.ref)}</strong> • ${escapeHtml(s.full_name)}
             <span class="tag-pill" style="background:#DCFCE7;color:#166534;">ADMITTED</span>
           </div>
-          <small>Mobile: ${s.phone} • Dept: ${s.department} • Class/Std: ${s.class_year}</small><br/>
-          <small>Program: ${s.program || "-"} ${s.previous_percentage ? `• Marks: ${s.previous_percentage}` : ""}</small>
+          <small>Mobile: ${escapeHtml(s.phone)} • Dept: ${escapeHtml(s.department)} • Class/Std: ${escapeHtml(s.class_year)}</small><br/>
+          <small>Program: ${escapeHtml(s.program || "-")} ${s.previous_percentage ? `• Marks: ${escapeHtml(s.previous_percentage)}` : ""}</small>
         </div>
       `).join("") || "<p>No admitted students yet.</p>"}
     `;
@@ -869,28 +989,29 @@ function renderAdminAdmittedAndInquiries(query = "") {
   const inqEl = document.getElementById("admin-inquiries-list");
   if (inqEl) {
     inqEl.innerHTML = `
-      <input id="admin-inq-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Student Name, Ref ID, Mobile or Roll No..." style="margin-bottom:8px;" />
+      <input id="admin-inq-search" value="${escapeHtml(query)}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Student Name, Ref ID, Mobile or Roll No..." style="margin-bottom:8px;" />
       <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Total Records: ${orderedInquiries.length} • Showing ${filteredInqs.length} ${q ? "(search active)" : "(Top 5, Pending First)"}</div>
       ${filteredInqs.map(i => {
         const isAdmitted = (i.status || "").toLowerCase() === "admitted";
+        const idNum = Number(i.id);
         return `
         <div class="list-item">
           <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
-            <strong>${i.full_name}</strong>
-            <span class="tag-pill" style="${isAdmitted ? "background:#DCFCE7;color:#166534;" : "background:#FEF3C7;color:#92400E;"}">${isAdmitted ? "ADMITTED" : i.status}</span>
+            <strong>${escapeHtml(i.full_name)}</strong>
+            <span class="tag-pill" style="${isAdmitted ? "background:#DCFCE7;color:#166534;" : "background:#FEF3C7;color:#92400E;"}">${isAdmitted ? "ADMITTED" : escapeHtml(i.status)}</span>
           </div>
-          <small><b>Ref:</b> ${i.ref || "N/A"} • <b>Mobile:</b> ${i.phone || "-"}</small><br/>
-          <small><b>Dept:</b> ${i.department || "-"} • <b>Class/Std:</b> ${i.class_year || "-"} • <b>Program:</b> ${i.program || "-"}</small>
-          ${(i.previous_percentage || i.message) ? `<br/><small><b>Percentage:</b> ${i.previous_percentage || "-"} • <b>Message:</b> ${i.message || "-"}</small>` : ""}
-          ${i.roll_number ? `<div><small style="color:#166534;"><b>Roll No:</b> ${i.roll_number}</small></div>` : ""}
+          <small><b>Ref:</b> ${escapeHtml(i.ref || "N/A")} • <b>Mobile:</b> ${escapeHtml(i.phone || "-")}</small><br/>
+          <small><b>Dept:</b> ${escapeHtml(i.department || "-")} • <b>Class/Std:</b> ${escapeHtml(i.class_year || "-")} • <b>Program:</b> ${escapeHtml(i.program || "-")}</small>
+          ${(i.previous_percentage || i.message) ? `<br/><small><b>Percentage:</b> ${escapeHtml(i.previous_percentage || "-")} • <b>Message:</b> ${escapeHtml(i.message || "-")}</small>` : ""}
+          ${i.roll_number ? `<div><small style="color:#166534;"><b>Roll No:</b> ${escapeHtml(i.roll_number)}</small></div>` : ""}
 
           <div class="form-row-2" style="margin-top:8px;">
-            <input id="inq-edit-name-${i.id}" value="${(i.full_name || "").replace(/"/g, "&quot;")}" placeholder="Student Name" />
-            <input id="inq-edit-phone-${i.id}" value="${(i.phone || "").replace(/"/g, "&quot;")}" placeholder="Mobile" />
+            <input id="inq-edit-name-${idNum}" value="${escapeHtml(i.full_name || "")}" placeholder="Student Name" />
+            <input id="inq-edit-phone-${idNum}" value="${escapeHtml(i.phone || "")}" placeholder="Mobile" />
           </div>
           <div class="form-row-2" style="margin-top:6px;">
-            <input id="inq-edit-year-${i.id}" value="${(i.class_year || "").replace(/"/g, "&quot;")}" placeholder="Class / Std" />
-            <select id="inq-edit-status-${i.id}">
+            <input id="inq-edit-year-${idNum}" value="${escapeHtml(i.class_year || "")}" placeholder="Class / Std" />
+            <select id="inq-edit-status-${idNum}">
               <option value="Pending Verification" ${i.status === "Pending Verification" ? "selected" : ""}>Pending Verification</option>
               <option value="Pending Review" ${i.status === "Pending Review" ? "selected" : ""}>Pending Review</option>
               <option value="Docs Verified" ${i.status === "Docs Verified" ? "selected" : ""}>Docs Verified</option>
@@ -899,13 +1020,13 @@ function renderAdminAdmittedAndInquiries(query = "") {
             </select>
           </div>
           <div style="display:flex;gap:6px;margin-top:6px;">
-            <input id="inq-edit-remark-${i.id}" value="${(i.admin_remark || "").replace(/"/g, "&quot;")}" placeholder="Verification / Admin remark" />
-            <button type="button" class="btn btn-outline btn-sm" onclick="adminEditInquiry(${i.id})">Save Edit</button>
+            <input id="inq-edit-remark-${idNum}" value="${escapeHtml(i.admin_remark || "")}" placeholder="Verification / Admin remark" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="adminEditInquiry(${idNum})">Save Edit</button>
           </div>
 
           <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-purple btn-sm" onclick="adminUpdateInquiryStatus(${i.id}, 'Admitted')">Approve &amp; Roll No.</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${i.id}, '${(i.class_year || "").replace(/'/g, "\\'")}')">Promote Class</button>
+            <button type="button" class="btn btn-purple btn-sm" onclick="adminUpdateInquiryStatus(${idNum}, 'Admitted')">Approve &amp; Roll No.</button>
+            <button type="button" class="btn btn-outline btn-sm" data-cur-year="${escapeHtml(i.class_year || "")}" onclick="adminPromoteYear(${idNum}, this.dataset.curYear)">Promote Class</button>
           </div>
         </div>
       `;
@@ -961,7 +1082,7 @@ function renderAdminStaffAndPasswordBox(query = "") {
     const base = facultyCategoriesCache.length ? facultyCategoriesCache : FALLBACK_FACULTY_CATEGORIES;
     const names = base.map(c => c.name);
     if (nameVal && !names.includes(nameVal)) names.unshift(nameVal);
-    return names.map(n => `<option value="${n}" ${n === nameVal ? "selected" : ""}>${n}</option>`).join("");
+    return names.map(n => `<option value="${escapeHtml(n)}" ${n === nameVal ? "selected" : ""}>${escapeHtml(n)}</option>`).join("");
   };
 
   el.innerHTML = `
@@ -969,48 +1090,51 @@ function renderAdminStaffAndPasswordBox(query = "") {
       <strong>Set Password by Student Roll No. or Faculty ID / Email</strong>
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
         <input id="quick-reset-id" placeholder="Student Roll No. or Faculty ID/Email" style="flex:1;min-width:160px;" />
-        <input id="quick-reset-pass" type="password" placeholder="New password / mobile" style="flex:1;min-width:140px;" />
+        <input id="quick-reset-pass" type="password" placeholder="New password (min 6 chars)" style="flex:1;min-width:140px;" />
         <button type="button" class="btn btn-gold btn-sm" onclick="adminQuickSetPasswordById()">Set Password</button>
       </div>
     </div>
 
-    <input id="admin-stf-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminStaffAndPasswordBox(this.value)" placeholder="Search Teacher Name, ID, Email or Dept..." style="margin-bottom:8px;" />
+    <input id="admin-stf-search" value="${escapeHtml(query)}" oninput="renderAdminStaffAndPasswordBox(this.value)" placeholder="Search Teacher Name, ID, Email or Dept..." style="margin-bottom:8px;" />
     <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredStaff.length} of ${cachedAdminStaff.length} teachers/staff ${q ? "(search active)" : "(Top 5)"}</div>
 
-    ${filteredStaff.map(u => `
+    ${filteredStaff.map(u => {
+      const uid = Number(u.id);
+      return `
       <div class="list-item">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
           <div>
-            <strong>${u.full_name}</strong> (ID: #${u.id}) • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
-            <small><b>Email:</b> ${u.email} • <b>Mobile:</b> ${u.phone || "-"} • <b>Role:</b> ${u.role}</small>
+            <strong>${escapeHtml(u.full_name)}</strong> (ID: #${uid}) • <span class="tag-pill">${escapeHtml(u.faculty_category || u.role)}</span><br/>
+            <small><b>Email:</b> ${escapeHtml(u.email)} • <b>Mobile:</b> ${escapeHtml(u.phone || "-")} • <b>Role:</b> ${escapeHtml(u.role)}</small>
           </div>
-          ${u.email !== currentUser.email ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${u.id})">Delete</button>` : ""}
+          ${u.email !== currentUser.email ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${uid})">Delete</button>` : ""}
         </div>
 
         <div class="form-row-2" style="margin-top:8px;">
-          <input id="edit-stf-name-${u.id}" value="${(u.full_name || "").replace(/"/g, "&quot;")}" placeholder="Teacher Name" />
-          <input id="edit-stf-phone-${u.id}" value="${(u.phone || "").replace(/"/g, "&quot;")}" placeholder="Mobile" />
+          <input id="edit-stf-name-${uid}" value="${escapeHtml(u.full_name || "")}" placeholder="Teacher Name" />
+          <input id="edit-stf-phone-${uid}" value="${escapeHtml(u.phone || "")}" placeholder="Mobile" />
         </div>
         <div class="form-row-2" style="margin-top:6px;">
-          <select id="edit-stf-role-${u.id}">
+          <select id="edit-stf-role-${uid}">
             <option value="faculty" ${u.role === "faculty" ? "selected" : ""}>Faculty (Teacher)</option>
             <option value="admin" ${u.role === "admin" ? "selected" : ""}>Admin</option>
           </select>
-          <select id="edit-stf-cat-${u.id}">
+          <select id="edit-stf-cat-${uid}">
             ${catOptions(u.faculty_category || "Assistant Professor")}
           </select>
         </div>
         <div style="display:flex;gap:6px;margin-top:6px;">
-          <input id="edit-stf-dept-${u.id}" value="${(u.department || "").replace(/"/g, "&quot;")}" placeholder="Department" />
-          <button type="button" class="btn btn-purple btn-sm" onclick="adminSaveStaffChanges(${u.id})">Save Changes</button>
+          <input id="edit-stf-dept-${uid}" value="${escapeHtml(u.department || "")}" placeholder="Department" />
+          <button type="button" class="btn btn-purple btn-sm" onclick="adminSaveStaffChanges(${uid})">Save Changes</button>
         </div>
 
         <div style="display:flex;gap:6px;margin-top:6px;">
-          <input id="new-stf-pass-${u.id}" type="password" placeholder="New password (min 6 chars)" />
-          <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id})">Set Password</button>
+          <input id="new-stf-pass-${uid}" type="password" placeholder="New password (min 6 chars)" />
+          <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${uid})">Set Password</button>
         </div>
       </div>
-    `).join("")}
+    `;
+    }).join("")}
   `;
 }
 
@@ -1032,7 +1156,7 @@ async function adminSaveStaffChanges(staffId) {
     alert(data.detail || "Failed to update teacher details");
     return;
   }
-  alert("Teacher details update ho gaye!");
+  alert("Teacher details updated!");
   await refreshAdminWorkspace();
 }
 
@@ -1053,10 +1177,10 @@ async function refreshAdminWorkspace() {
   if (ovRes.ok) {
     const ov = await safeJson(ovRes);
     document.getElementById("admin-kpi-row").innerHTML = `
-      <div class="kpi-item"><strong>${ov.total_admitted_students ?? 0}</strong><span>Total Admitted Students</span></div>
-      <div class="kpi-item"><strong>${ov.pending_admissions ?? 0}</strong><span>Pending Admissions</span></div>
-      <div class="kpi-item"><strong>${ov.active_staff ?? 0}</strong><span>Active Staff</span></div>
-      <div class="kpi-item"><strong>${ov.open_doubts ?? 0}</strong><span>Open Doubts</span></div>
+      <div class="kpi-item"><strong>${Number(ov.total_admitted_students ?? 0)}</strong><span>Total Admitted Students</span></div>
+      <div class="kpi-item"><strong>${Number(ov.pending_admissions ?? 0)}</strong><span>Pending Admissions</span></div>
+      <div class="kpi-item"><strong>${Number(ov.active_staff ?? 0)}</strong><span>Active Staff</span></div>
+      <div class="kpi-item"><strong>${Number(ov.open_doubts ?? 0)}</strong><span>Open Doubts</span></div>
     `;
   }
 
@@ -1078,8 +1202,8 @@ async function refreshAdminWorkspace() {
     const notices = await safeJson(notRes);
     document.getElementById("admin-notices-list").innerHTML = (notices || []).map(n => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
-        <span><b>${n.title}</b> (${n.category})</span>
-        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${n.id})">Delete</button>
+        <span><b>${escapeHtml(n.title)}</b> (${escapeHtml(n.category)})</span>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${Number(n.id)})">Delete</button>
       </div>
     `).join("");
   }
@@ -1088,8 +1212,8 @@ async function refreshAdminWorkspace() {
     const cals = await safeJson(calRes);
     document.getElementById("admin-calendar-list").innerHTML = (cals || []).map(c => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
-        <span><b>${c.event_date}:</b> ${c.title}</span>
-        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteCalendar(${c.id})">Delete</button>
+        <span><b>${escapeHtml(c.event_date)}:</b> ${escapeHtml(c.title)}</span>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteCalendar(${Number(c.id)})">Delete</button>
       </div>
     `).join("");
   }
@@ -1098,8 +1222,8 @@ async function refreshAdminWorkspace() {
     const evs = await safeJson(evRes);
     document.getElementById("admin-events-list").innerHTML = (evs || []).map(ev => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
-        <span><b>${ev.title}</b></span>
-        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteEvent(${ev.id})">Delete</button>
+        <span><b>${escapeHtml(ev.title)}</b></span>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteEvent(${Number(ev.id)})">Delete</button>
       </div>
     `).join("");
   }
@@ -1108,8 +1232,8 @@ async function refreshAdminWorkspace() {
 async function adminQuickSetPasswordById() {
   const idVal = document.getElementById("quick-reset-id")?.value.trim() || "";
   const passVal = document.getElementById("quick-reset-pass")?.value.trim() || "";
-  if (!idVal || passVal.length < 4) {
-    alert("Student Roll No. / Faculty ID ya Email aur valid new password daalein.");
+  if (!idVal || passVal.length < 6) {
+    alert("Enter a valid Student Roll No. or Faculty ID/Email and a password of at least 6 characters.");
     return;
   }
 
@@ -1118,7 +1242,7 @@ async function adminQuickSetPasswordById() {
       u => u.email.toLowerCase() === idVal.toLowerCase() || String(u.id) === idVal.replace(/^#/, "")
     );
     if (!matchedStaff) {
-      alert("Faculty ID ya Email nahi mila.");
+      alert("Faculty ID or Email not found.");
       return;
     }
     const res = await fetch(`/api/admin/staff/${matchedStaff.id}/password`, {
@@ -1131,7 +1255,7 @@ async function adminQuickSetPasswordById() {
       alert(data.detail || "Faculty password update failed");
       return;
     }
-    alert(`Faculty (${matchedStaff.email}) password update ho gaya!`);
+    alert(`Faculty (${matchedStaff.email}) password updated!`);
     return;
   }
 
@@ -1145,7 +1269,7 @@ async function adminQuickSetPasswordById() {
     alert(data.detail || "Student password update failed");
     return;
   }
-  alert(`Student (${data.roll_number}) password/mobile update ho gaya!`);
+  alert(`Student (${data.roll_number}) password updated!`);
   await refreshAdminWorkspace();
 }
 
@@ -1177,7 +1301,7 @@ async function adminSetStaffPassword(staffId) {
   const inp = document.getElementById(`new-stf-pass-${staffId}`);
   const newPassword = inp?.value.trim() || "";
   if (newPassword.length < 6) {
-    alert("Kam se kam 6 characters ka password daalein.");
+    alert("Password must be at least 6 characters.");
     return;
   }
   const res = await fetch(`/api/admin/staff/${staffId}/password`, {
@@ -1191,7 +1315,7 @@ async function adminSetStaffPassword(staffId) {
     return;
   }
   inp.value = "";
-  alert("Password update ho gaya!");
+  alert("Password updated!");
 }
 
 async function adminDeleteStaff(staffId) {
@@ -1346,11 +1470,16 @@ async function adminUploadEvent(e) {
   fd.append("tag", document.getElementById("ev-tag").value.trim());
   fd.append("description", document.getElementById("ev-desc").value.trim());
   fd.append("file", document.getElementById("ev-file").files[0]);
-  await fetch("/api/admin/events/upload", {
+  const res = await fetch("/api/admin/events/upload", {
     method: "POST",
     headers: { Authorization: `Bearer ${authToken}` },
     body: fd
   });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Upload failed");
+    return;
+  }
   e.target.reset();
   await refreshAdminWorkspace();
 }
