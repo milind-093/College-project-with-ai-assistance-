@@ -835,10 +835,13 @@ function renderAdminAdmittedAndInquiries(query = "") {
   if (admEl) {
     admEl.innerHTML = `
       <input id="admin-adm-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Roll No., Name or Ref ID..." style="margin-bottom:8px;" />
-      <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredAdmitted.length} of ${admittedAll.length} admitted students ${q ? "(search active)" : "(Top 5)"}</div>
+      <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Total Admitted: ${admittedAll.length} • Showing ${filteredAdmitted.length} ${q ? "(search active)" : "(Top 5)"}</div>
       ${filteredAdmitted.map(s => `
         <div class="list-item">
-          <strong>${s.roll_number || s.ref}</strong> • ${s.full_name}<br/>
+          <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <strong>${s.roll_number || s.ref}</strong> • ${s.full_name}
+            <span class="tag-pill" style="background:#DCFCE7;color:#166534;">ADMITTED</span>
+          </div>
           <small>Mobile: ${s.phone} • Dept: ${s.department} • Class/Std: ${s.class_year}</small><br/>
           <small>Program: ${s.program || "-"} ${s.previous_percentage ? `• Marks: ${s.previous_percentage}` : ""}</small>
         </div>
@@ -846,8 +849,14 @@ function renderAdminAdmittedAndInquiries(query = "") {
     `;
   }
 
+  const orderedInquiries = [...cachedAdminInquiries].sort((a, b) => {
+    const aAdm = (a.status || "").toLowerCase() === "admitted" ? 1 : 0;
+    const bAdm = (b.status || "").toLowerCase() === "admitted" ? 1 : 0;
+    return aAdm - bAdm || (b.id || 0) - (a.id || 0);
+  });
+
   const filteredInqs = q
-    ? cachedAdminInquiries.filter(i =>
+    ? orderedInquiries.filter(i =>
         (i.full_name || "").toLowerCase().includes(q) ||
         (i.ref || "").toLowerCase().includes(q) ||
         (i.roll_number || "").toLowerCase().includes(q) ||
@@ -855,31 +864,81 @@ function renderAdminAdmittedAndInquiries(query = "") {
         (i.class_year || "").toLowerCase().includes(q) ||
         (i.department || "").toLowerCase().includes(q)
       )
-    : cachedAdminInquiries.slice(0, 5);
+    : orderedInquiries.slice(0, 5);
 
   const inqEl = document.getElementById("admin-inquiries-list");
   if (inqEl) {
     inqEl.innerHTML = `
       <input id="admin-inq-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Student Name, Ref ID, Mobile or Roll No..." style="margin-bottom:8px;" />
-      <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredInqs.length} of ${cachedAdminInquiries.length} inquiries/students ${q ? "(search active)" : "(Top 5)"}</div>
-      ${filteredInqs.map(i => `
+      <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Total Records: ${orderedInquiries.length} • Showing ${filteredInqs.length} ${q ? "(search active)" : "(Top 5, Pending First)"}</div>
+      ${filteredInqs.map(i => {
+        const isAdmitted = (i.status || "").toLowerCase() === "admitted";
+        return `
         <div class="list-item">
           <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
             <strong>${i.full_name}</strong>
-            <span class="tag-pill">${i.status}</span>
+            <span class="tag-pill" style="${isAdmitted ? "background:#DCFCE7;color:#166534;" : "background:#FEF3C7;color:#92400E;"}">${isAdmitted ? "ADMITTED" : i.status}</span>
           </div>
           <small><b>Ref:</b> ${i.ref || "N/A"} • <b>Mobile:</b> ${i.phone || "-"}</small><br/>
           <small><b>Dept:</b> ${i.department || "-"} • <b>Class/Std:</b> ${i.class_year || "-"} • <b>Program:</b> ${i.program || "-"}</small>
-          ${(i.previous_percentage || i.message) ? `<br/><small><b>Details:</b> ${i.previous_percentage || ""} ${i.message ? `— ${i.message}` : ""}</small>` : ""}
-          ${i.roll_number ? `<div><small style="color:#4C1D95;"><b>Roll No:</b> ${i.roll_number}</small></div>` : ""}
+          ${(i.previous_percentage || i.message) ? `<br/><small><b>Percentage:</b> ${i.previous_percentage || "-"} • <b>Message:</b> ${i.message || "-"}</small>` : ""}
+          ${i.roll_number ? `<div><small style="color:#166534;"><b>Roll No:</b> ${i.roll_number}</small></div>` : ""}
+
+          <div class="form-row-2" style="margin-top:8px;">
+            <input id="inq-edit-name-${i.id}" value="${(i.full_name || "").replace(/"/g, "&quot;")}" placeholder="Student Name" />
+            <input id="inq-edit-phone-${i.id}" value="${(i.phone || "").replace(/"/g, "&quot;")}" placeholder="Mobile" />
+          </div>
+          <div class="form-row-2" style="margin-top:6px;">
+            <input id="inq-edit-year-${i.id}" value="${(i.class_year || "").replace(/"/g, "&quot;")}" placeholder="Class / Std" />
+            <select id="inq-edit-status-${i.id}">
+              <option value="Pending Verification" ${i.status === "Pending Verification" ? "selected" : ""}>Pending Verification</option>
+              <option value="Pending Review" ${i.status === "Pending Review" ? "selected" : ""}>Pending Review</option>
+              <option value="Docs Verified" ${i.status === "Docs Verified" ? "selected" : ""}>Docs Verified</option>
+              <option value="Admitted" ${i.status === "Admitted" ? "selected" : ""}>Admitted</option>
+              <option value="Rejected" ${i.status === "Rejected" ? "selected" : ""}>Rejected</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:6px;">
+            <input id="inq-edit-remark-${i.id}" value="${(i.admin_remark || "").replace(/"/g, "&quot;")}" placeholder="Verification / Admin remark" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="adminEditInquiry(${i.id})">Save Edit</button>
+          </div>
+
           <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
             <button type="button" class="btn btn-purple btn-sm" onclick="adminUpdateInquiryStatus(${i.id}, 'Admitted')">Approve &amp; Roll No.</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${i.id}, '${(i.class_year || "").replace(/'/g, "\\'")}')">Promote Class</button>
           </div>
         </div>
-      `).join("")}
+      `;
+      }).join("")}
     `;
   }
+}
+
+async function adminEditInquiry(id) {
+  const fullName = document.getElementById(`inq-edit-name-${id}`)?.value.trim();
+  const phone = document.getElementById(`inq-edit-phone-${id}`)?.value.trim();
+  const classYear = document.getElementById(`inq-edit-year-${id}`)?.value.trim();
+  const status = document.getElementById(`inq-edit-status-${id}`)?.value;
+  const remark = document.getElementById(`inq-edit-remark-${id}`)?.value.trim();
+
+  const res = await fetch(`/api/admin/inquiries/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      full_name: fullName,
+      phone,
+      class_year: classYear,
+      status,
+      admin_remark: remark
+    })
+  });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Failed to update student/inquiry details");
+    return;
+  }
+  alert(`Updated (${data.status})${data.roll_number ? ` • Roll No: ${data.roll_number}` : ""}`);
+  await refreshAdminWorkspace();
 }
 
 function renderAdminStaffAndPasswordBox(query = "") {
@@ -1152,36 +1211,61 @@ async function adminDirectEnroll(e) {
   e.preventDefault();
   const [dept, code] = document.getElementById("denr-dept").value.split("|");
   const clsYear = document.getElementById("adm-direct-year").value || "1st Std";
-  const createRes = await fetch("/api/inquiries", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      full_name: document.getElementById("denr-name").value.trim(),
-      phone: document.getElementById("denr-phone").value.trim(),
-      department: dept,
-      dept_code: code,
-      class_year: clsYear,
-      program: `${dept} (${clsYear})`
-    })
-  });
-  const created = await safeJson(createRes);
-  if (created.id) {
-    await fetch(`/api/admin/inquiries/${created.id}`, {
+  const fullName = document.getElementById("denr-name").value.trim();
+  const phone = document.getElementById("denr-phone").value.trim();
+
+  try {
+    const createRes = await fetch("/api/inquiries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        full_name: fullName,
+        phone,
+        department: dept,
+        dept_code: code,
+        class_year: clsYear,
+        program: `${dept} (${clsYear})`
+      })
+    });
+    const created = await safeJson(createRes);
+    if (!createRes.ok || !created.id) {
+      alert(created.detail || "Direct enroll failed while creating student record.");
+      return;
+    }
+
+    const patchRes = await fetch(`/api/admin/inquiries/${created.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ status: "Admitted", class_year: clsYear })
     });
+    const patched = await safeJson(patchRes);
+    if (!patchRes.ok) {
+      alert(patched.detail || "Record created, but admission approval failed.");
+      return;
+    }
+
+    e.target.reset();
+    alert(`Direct enrolled ${fullName}! Roll No.: ${patched.roll_number || "Generated"}`);
+    await refreshAdminWorkspace();
+  } catch {
+    alert("Network error during direct enrollment.");
   }
-  e.target.reset();
-  await refreshAdminWorkspace();
 }
 
 async function adminUpdateInquiryStatus(id, status) {
-  await fetch(`/api/admin/inquiries/${id}`, {
+  const res = await fetch(`/api/admin/inquiries/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({ status })
   });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Failed to update admission status");
+    return;
+  }
+  if (data.roll_number) {
+    alert(`Status: ${data.status} • Roll No.: ${data.roll_number}`);
+  }
   await refreshAdminWorkspace();
 }
 
@@ -1189,11 +1273,16 @@ async function adminPromoteYear(id, currentYear) {
   const ordered = academicClassesCache.map(c => c.name);
   const idx = ordered.findIndex(n => n.toLowerCase() === (currentYear || "").toLowerCase());
   const nextYear = (idx >= 0 && idx + 1 < ordered.length) ? ordered[idx + 1] : "Promoted";
-  await fetch(`/api/admin/inquiries/${id}`, {
+  const res = await fetch(`/api/admin/inquiries/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({ status: "Admitted", class_year: nextYear })
   });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Failed to promote class");
+    return;
+  }
   await refreshAdminWorkspace();
 }
 
