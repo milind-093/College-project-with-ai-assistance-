@@ -159,7 +159,7 @@ async function submitUnifiedLogin(e) {
     });
     const data = await safeJson(res);
     if (!res.ok) {
-      setLoginError(data.detail || `Login failed (${res.status}). Check credentials or server logs.`);
+      setLoginError(data.detail || `Unable to sign in (${res.status}). Please check your details.`);
       return;
     }
     closeLoginModal();
@@ -181,7 +181,7 @@ async function submitUnifiedLogin(e) {
     renderHeaderControls();
     await openActiveWorkspace();
   } catch {
-    setLoginError("Unable to reach /api/unified-login. Please check if backend server is running.");
+    setLoginError("Unable to reach the server. Please check if backend service is running.");
   }
 }
 
@@ -228,8 +228,6 @@ async function verifyOtpAndReset(e) {
     msg.textContent = "Network error while resetting password.";
   }
 }
-
-// ==================== CLASSES & FACULTY CATEGORIES ====================
 
 function renderClassDropdownsAndList() {
   const optionsHtml = academicClassesCache
@@ -366,8 +364,6 @@ async function adminDeleteFacultyCategory(catId) {
   await loadFacultyCategories();
 }
 
-// ==================== PUBLIC DATA ====================
-
 async function loadEvents() {
   const res = await fetch("/api/events");
   if (!res.ok) return;
@@ -487,8 +483,6 @@ async function submitInquiry(e) {
     fb.textContent = data.detail || "Submission failed";
   }
 }
-
-// ==================== STUDENT WORKSPACE ====================
 
 async function refreshStudentWorkspace() {
   if (!currentStudent) return;
@@ -610,8 +604,6 @@ async function submitStudentDoubt(e, lectureId) {
   });
   await openStudentDoubtRoom(lectureId, "Lecture");
 }
-
-// ==================== FACULTY WORKSPACE ====================
 
 async function refreshFacultyWorkspace() {
   if (!currentUser || !authToken) return;
@@ -780,8 +772,6 @@ async function facultyReplyDoubt(doubtId) {
   });
   await refreshFacultyWorkspace();
 }
-
-// ==================== ADMIN WORKSPACE ====================
 
 async function refreshAdminWorkspace() {
   if (!currentUser || !authToken) return;
@@ -1012,8 +1002,6 @@ async function adminDeleteEvent(id) {
   await fetch(`/api/admin/events/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
   await refreshAdminWorkspace();
 }
-
-// ==================== BG-AI CHAT ====================
 
 async function appendChatMessage(text, sender = "bot") {
   const box = document.getElementById("chat-messages");
