@@ -10,15 +10,15 @@
   "theme_color": "#4C1D95",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='36' fill='%234C1D95'/%3E%3Crect x='10' y='10' width='172' height='172' rx='28' fill='none' stroke='%23F59E0B' stroke-width='6'/%3E%3Ctext x='96' y='92' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='48' fill='%23FFFFFF'%3EBGC%3C/text%3E%3Ctext x='96' y='132' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='24' fill='%23F59E0B'%3E1989%3C/text%3E%3C/svg%3E",
+      "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%234C1D95'/%3E%3Crect x='24' y='24' width='464' height='464' rx='76' fill='none' stroke='%23F59E0B' stroke-width='14'/%3E%3Ctext x='256' y='245' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='128' fill='%23FFFFFF'%3EBGC%3C/text%3E%3Ctext x='256' y='345' text-anchor='middle' font-family='Arial,sans-serif' font-weight='bold' font-size='64' fill='%23F59E0B'%3E1989%3C/text%3E%3C/svg%3E",
+      "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]
