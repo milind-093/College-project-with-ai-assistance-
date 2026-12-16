@@ -6,7 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.ai_service import generate_campus_reply
@@ -57,7 +57,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.2.1",
+    version="9.2.2",
 )
 
 app.add_middleware(
@@ -76,7 +76,6 @@ def _format_slot(start_t: str | None, end_t: str | None, fallback: str | None) -
 
 
 def _ensure_missing_columns() -> None:
-    inspector = inspect(engine)
     table_column_patches = {
         "staff_users": [
             ("is_active", "BOOLEAN DEFAULT TRUE"),
@@ -96,14 +95,17 @@ def _ensure_missing_columns() -> None:
         ],
     }
 
-    with engine.begin() as conn:
-        for table_name, cols in table_column_patches.items():
-            if not inspector.has_table(table_name):
-                continue
-            existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
-            for col_name, col_ddl in cols:
-                if col_name not in existing_cols:
-                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+    for table_name, cols in table_column_patches.items():
+        for col_name, col_ddl in cols:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {col_ddl}"))
+            except Exception:
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+                except Exception:
+                    pass
 
 
 def _seed_initial_data(db: Session) -> None:
