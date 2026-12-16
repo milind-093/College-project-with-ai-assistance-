@@ -11,6 +11,7 @@ def now_ist_str() -> str:
 
 class StaffUser(Base):
     __tablename__ = "staff_users"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     full_name = Column(String(120), nullable=False)
@@ -25,6 +26,7 @@ class StaffUser(Base):
 
 class OtpRequest(Base):
     __tablename__ = "otp_requests"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(150), index=True, nullable=False)
@@ -37,6 +39,7 @@ class OtpRequest(Base):
 
 class AdmissionInquiry(Base):
     __tablename__ = "admission_inquiries"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     ref_code = Column(String(40), unique=True, index=True, nullable=False)
@@ -56,6 +59,7 @@ class AdmissionInquiry(Base):
 
 class LiveLecture(Base):
     __tablename__ = "live_lectures"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     subject = Column(String(140), nullable=False)
@@ -72,6 +76,7 @@ class LiveLecture(Base):
 
 class LectureDoubt(Base):
     __tablename__ = "lecture_doubts"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     lecture_id = Column(Integer, index=True, nullable=False)
@@ -88,6 +93,7 @@ class LectureDoubt(Base):
 
 class CampusNotice(Base):
     __tablename__ = "campus_notices"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(200), nullable=False)
@@ -101,6 +107,7 @@ class CampusNotice(Base):
 
 class AcademicCalendarEvent(Base):
     __tablename__ = "academic_calendar_events"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     event_date = Column(String(60), nullable=False)
@@ -111,6 +118,7 @@ class AcademicCalendarEvent(Base):
 
 class StudyMaterial(Base):
     __tablename__ = "study_materials"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(180), nullable=False)
@@ -125,6 +133,7 @@ class StudyMaterial(Base):
 
 class CampusEventPhoto(Base):
     __tablename__ = "campus_event_photos"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(180), nullable=False)
@@ -138,6 +147,7 @@ class CampusEventPhoto(Base):
 
 class AttendanceRecord(Base):
     __tablename__ = "attendance_records"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     student_roll = Column(String(50), index=True, nullable=False)
@@ -152,6 +162,7 @@ class AttendanceRecord(Base):
 
 class StudentMark(Base):
     __tablename__ = "student_marks"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     student_roll = Column(String(50), index=True, nullable=False)
@@ -167,6 +178,7 @@ class StudentMark(Base):
 
 class AssignmentItem(Base):
     __tablename__ = "assignment_items"
+    __table_args__ = {"extend_existing": True}
 
     id = Column(Integer, primary_key=True, index=True)
     title = Column(String(180), nullable=False)
