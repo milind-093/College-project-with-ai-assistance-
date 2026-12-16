@@ -2,713 +2,514 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#4B2882" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="BGC Portal" />
-  <title>PDEA's Baburaoji Gholap College, Sangvi, Pune | Official Portal</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDEA's Baburaoji Gholap College, Sangvi — Campus Portal</title>
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="/icons/icon-192.svg" />
-  <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css" />
-  <style>
-    :root { --bgc-purple:#4B2882; --bgc-purple-dark:#34195E; --bgc-gold:#F59E0B; --bgc-ink:#0F172A; --bgc-muted:#475569; --bgc-surface:#FFFFFF; --bgc-bg:#F8FAFC; --bgc-border:#E2E8F0; }
-    * { box-sizing:border-box; }
-    html { scroll-behavior:smooth; }
-    body { background:var(--bgc-bg); color:var(--bgc-ink); font-family:'Inter',sans-serif; margin:0; overflow-x:hidden; -webkit-tap-highlight-color:transparent; }
-    .container { max-width:1180px; margin:0 auto; padding:0 18px; }
-    .section { padding:46px 0; }
-    .section-alt { background:#F1F5F9; }
-    .section-head { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; margin-bottom:22px; flex-wrap:wrap; }
-    .section-kicker { font-size:11px; font-weight:800; letter-spacing:0.08em; text-transform:uppercase; color:var(--bgc-purple); margin-bottom:4px; }
-    .section-title { font-size:clamp(20px,2.6vw,28px); font-weight:800; color:var(--bgc-ink); margin:0; }
-    .grid-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:18px; }
-    .card, .event-card, .panel-box, .ws-card { background:var(--bgc-surface); border:1px solid var(--bgc-border); border-radius:16px; box-shadow:0 4px 18px rgba(15,23,42,0.04); transition:transform .18s ease, box-shadow .18s ease; }
-    .card:hover, .event-card:hover { transform:translateY(-2px); box-shadow:0 10px 26px rgba(75,40,130,0.08); }
-    .card { padding:20px; display:flex; flex-direction:column; justify-content:space-between; }
-    .event-card { overflow:hidden; }
-    .event-card img { width:100%; height:190px; object-fit:cover; display:block; }
-    .two-col { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:22px; }
-    .panel-box { padding:22px; }
-    .panel-box h3 { margin:4px 0 14px; font-size:18px; }
-    .list-item { padding:12px 14px; border:1px solid var(--bgc-border); border-radius:12px; background:#FAFBFF; margin-bottom:10px; }
-    .list-item h4 { margin:4px 0; font-size:14.5px; }
-    .form-grid { display:grid; gap:10px; }
-    .form-row-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-    @media (max-width:600px) { .form-row-2 { grid-template-columns:1fr; } }
-    input, select, textarea { width:100%; padding:10px 12px; border:1px solid #CBD5E1; border-radius:10px; font-family:inherit; font-size:14px; background:#fff; }
-    input:focus, select:focus, textarea:focus { outline:none; border-color:var(--bgc-purple); box-shadow:0 0 0 3px rgba(75,40,130,0.12); }
-    .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:10px 16px; border-radius:10px; font-weight:700; font-size:13px; border:1px solid transparent; cursor:pointer; text-decoration:none; }
-    .btn-sm { padding:7px 12px; font-size:12px; border-radius:8px; }
-    .btn-purple { background:var(--bgc-purple); color:#fff; }
-    .btn-purple:hover { background:var(--bgc-purple-dark); }
-    .btn-gold { background:var(--bgc-gold); color:#1E1B4B; }
-    .btn-outline { background:#fff; color:var(--bgc-purple); border-color:#CBD5E1; }
-    .alert-banner { padding:12px 14px; border-radius:12px; font-size:13px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
-    .alert-warn { background:#FFFBEB; border:1px solid #FDE68A; color:#78350F; }
-    .alert-success { background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46; }
-    .alert-info { background:#F4F0FA; border:1px solid #DDD6FE; color:#3B0764; }
-    .alert-err { background:#FEF2F2; border:1px solid #FECACA; color:#991B1B; }
-    .progress-steps { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
-    .step-pill { padding:8px 10px; border-radius:10px; font-size:11.5px; font-weight:700; text-align:center; border:1px solid #E2E8F0; background:#F8FAFC; color:#64748B; }
-    .step-pill.done { background:#ECFDF5; border-color:#10B981; color:#065F46; }
-    .step-pill.active { background:#F4F0FA; border-color:var(--bgc-purple); color:var(--bgc-purple); }
-    .ws-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; }
-    .ws-card { padding:16px; background:#FAFBFF; }
-    .ws-card h4 { margin:0 0 10px; font-size:14.5px; }
-    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:20px; }
-    .kpi-box { background:#fff; border:1px solid var(--bgc-border); border-radius:14px; padding:14px 16px; }
-    .kpi-box strong { display:block; font-size:22px; color:var(--bgc-purple); }
-    .kpi-box span { font-size:12px; color:var(--bgc-muted); font-weight:600; }
-    .id-card-box { background:linear-gradient(135deg,#4B2882 0%,#34195E 100%); color:#fff; border-radius:16px; padding:18px; margin-bottom:20px; display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; }
-    .modal-backdrop { position:fixed; inset:0; background:rgba(15,23,42,0.55); display:none; align-items:center; justify-content:center; padding:16px; z-index:999; }
-    .modal-backdrop.open { display:flex; }
-    .modal-card { background:#fff; border-radius:18px; width:100%; max-width:480px; max-height:90vh; overflow-y:auto; box-shadow:0 24px 60px rgba(0,0,0,0.25); }
-    .modal-header { padding:16px 20px; border-bottom:1px solid var(--bgc-border); display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; background:#fff; z-index:2; }
-    .modal-header h3 { margin:0; font-size:17px; }
-    .modal-body { padding:20px; }
-    .close-x { background:#F1F5F9; border:none; width:32px; height:32px; border-radius:8px; font-weight:800; cursor:pointer; }
-    .sticky-ai-launcher { position:fixed; right:18px; bottom:18px; z-index:920; background:var(--bgc-purple); color:#FDE68A; border:none; border-radius:999px; padding:12px 18px; font-weight:800; font-size:13px; display:inline-flex; align-items:center; gap:8px; box-shadow:0 12px 28px rgba(75,40,130,0.35); cursor:pointer; }
-    .ai-chat-popup { position:fixed; right:18px; bottom:74px; width:min(380px,calc(100vw - 36px)); background:#fff; border:1px solid var(--bgc-border); border-radius:18px; box-shadow:0 20px 50px rgba(15,23,42,0.22); display:none; flex-direction:column; overflow:hidden; z-index:980; }
-    .ai-chat-popup.open { display:flex; }
-    .ai-chat-popup.open ~ .sticky-ai-launcher { display: none; }
-    .ai-popup-header { background:var(--bgc-purple); color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
-    .ai-messages { padding:14px; max-height:300px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; background:#F8FAFC; }
-    .msg-bubble { padding:10px 12px; border-radius:12px; font-size:13px; line-height:1.45; max-width:88%; }
-    .msg-bot { background:#fff; border:1px solid var(--bgc-border); align-self:flex-start; }
-    .msg-user { background:var(--bgc-purple); color:#fff; align-self:flex-end; }
-    .ai-chips-bar { padding:8px 12px; display:flex; gap:6px; flex-wrap:wrap; border-top:1px solid var(--bgc-border); background:#fff; }
-    .quick-chip { background:#F4F0FA; color:var(--bgc-purple); border:none; border-radius:999px; padding:5px 10px; font-size:11px; font-weight:700; cursor:pointer; }
-    .ai-input-row { display:flex; gap:8px; padding:10px 12px; border-top:1px solid var(--bgc-border); background:#fff; }
-    .hero-dots { display:flex; gap:8px; align-items:center; margin-top:12px; }
-    .hero-dot { width:9px; height:9px; border-radius:999px; border:none; padding:0; background:rgba(255,255,255,0.45); cursor:pointer; transition:all .2s ease; }
-    .hero-dot.active { width:24px; background:#FDE68A; }
-    .portal-dashboard-bar { background:#F4F0FA; border-bottom:1px solid #DDD6FE; padding:14px 0; }
-    footer { background:#1E1B4B; color:#E2E8F0; text-align:center; padding:22px 16px; font-size:13px; margin-top:24px; }
-    body.pwa-standalone .top-strip { display:none; }
-    body.pwa-standalone .main-header { position:sticky; top:0; z-index:850; padding-top:env(safe-area-inset-top); }
-    @media (max-width:768px) {
-      body { padding-top:env(safe-area-inset-top); padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
-      .main-header .header-inner { flex-direction:column; align-items:flex-start; gap:10px; padding:12px; }
-      .brand-title { font-size:16px !important; line-height:1.2; }
-      .brand-sub { font-size:11px !important; }
-      .utility-bar { width:100%; justify-content:flex-start; flex-wrap:wrap; gap:6px; }
-      .sub-nav { position:sticky; top:0; z-index:840; }
-      .sub-nav-inner { overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; padding:8px 12px; }
-      .sub-nav-inner::-webkit-scrollbar { display:none; }
-      .nav-links { flex-wrap:nowrap; white-space:nowrap; gap:14px; font-size:12.5px; }
-      .hero-section { min-height:240px; }
-      .hero-story-card { padding:14px; border-radius:14px; }
-      .hero-story-body h1 { font-size:19px; line-height:1.25; }
-      .metrics-grid { grid-template-columns:repeat(2,1fr); gap:10px; padding:14px 12px; }
-      .section { padding:24px 0; }
-      .container { padding:0 12px; }
-      .two-col, .grid-cards, .ws-grid { grid-template-columns:1fr; gap:14px; }
-      .panel-box, .card, .ws-card { padding:14px; border-radius:14px; }
-      .sticky-ai-launcher { right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); padding:10px 14px; font-size:12px; }
-      .ai-chat-popup { right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); width:calc(100vw - 24px); max-height:76vh; }
-    }
-  </style>
 </head>
 <body>
-  <div class="top-strip">
-    <div class="top-strip-inner">
-      <div class="ist-pill"><span class="pulse-dot"></span><span id="live-ist-clock">Loading IST...</span></div>
-      <div class="security-badges">Official Student, Parent &amp; Faculty Campus Portal • SPPU NEP 2020</div>
-    </div>
-  </div>
-
-  <header class="main-header">
+  <header class="top-header">
     <div class="header-inner">
-      <a href="#" onclick="switchToPublicHome(event)" class="brand-lockup">
-        <div class="crest-shield"><span>BGC</span><span>1989</span></div>
+      <div class="brand-block">
+        <div class="crest-badge">BGC<br /><span>1989</span></div>
         <div>
-          <div class="brand-kicker">Bahujan Hitay Bahujan Sukhay • PDEA Pune</div>
-          <div class="brand-title">BABURAOJI GHOLAP COLLEGE</div>
-          <div class="brand-sub">New Sangvi, Pune • Affiliated to Savitribai Phule Pune University (SPPU)</div>
+          <div class="pdea-kicker">BAHUJAN HITAY BAHUJAN SUKHAY • PDEA PUNE</div>
+          <h1>BABURAOJI GHOLAP COLLEGE</h1>
+          <p>New Sangvi, Pune - 411027 • Affiliated to Savitribai Phule Pune University (SPPU)</p>
         </div>
-      </a>
-      <div class="utility-bar">
-        <button id="pwa-install-btn" type="button" class="btn btn-gold btn-sm" onclick="triggerPwaInstall()" style="display:none;margin-right:6px;">⬇ Install App</button>
-        <div id="active-user-pill" style="display:none;align-items:center;gap:8px;background:rgba(255,255,255,0.16);border:1px solid rgba(253,230,138,0.45);padding:6px 12px;border-radius:999px;margin-right:6px;">
-          <span id="active-user-label" style="font-size:11.5px;font-weight:700;color:#FDE68A;"></span>
-          <button type="button" onclick="openActiveRoleDashboard()" style="background:#FDE68A;color:#1E1B4B;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;font-weight:800;cursor:pointer;">Dashboard</button>
-          <button type="button" onclick="logoutActiveSession()" style="background:#EF4444;color:#FFFFFF;border:none;border-radius:6px;padding:3px 9px;font-size:10.5px;font-weight:700;cursor:pointer;">Logout</button>
-        </div>
-        <button id="main-login-btn" class="util-btn" onclick="openUnifiedLoginModal()"><span>Login</span></button>
-        <button class="util-btn" onclick="toggleAiChat(true)"><span>Ask BG-AI</span></button>
+      </div>
+      <div class="header-actions" id="header-auth-controls">
+        <button type="button" class="btn btn-gold btn-sm" onclick="openLoginModal()">LOGIN</button>
+        <button type="button" class="btn btn-outline-light btn-sm" onclick="toggleChatDrawer(true)">ASK BG-AI</button>
       </div>
     </div>
+    <nav class="sub-nav">
+      <a href="#courses-directory-section">Courses &amp; Faculty</a>
+      <a href="#events-gallery-section">Events Gallery</a>
+      <a href="#admissions-calendar-section">Admissions &amp; Calendar</a>
+      <a href="#notices-section">Circulars</a>
+      <a href="#about-scholarships-section">About &amp; Scholarships</a>
+      <button type="button" class="helpdesk-pill" onclick="toggleChatDrawer(true)">24/7 Campus Helpdesk</button>
+    </nav>
   </header>
 
-  <nav id="public-sub-nav" class="sub-nav">
-    <div class="sub-nav-inner">
-      <div class="nav-links">
-        <a href="#courses-directory-section" onclick="showPublicHome()">Courses &amp; Faculty</a>
-        <a href="#events-gallery-section" onclick="showPublicHome()">Events Gallery</a>
-        <a href="#calendar-admission-section" onclick="showPublicHome()">Admissions &amp; Calendar</a>
-        <a href="#notices-section" onclick="showPublicHome()">Circulars</a>
-        <a href="#about-section" onclick="showPublicHome()">About &amp; Scholarships</a>
-      </div>
-      <div class="rag-pill"><span class="pulse-dot"></span><span>24/7 Campus Helpdesk</span></div>
-    </div>
-  </nav>
-
-  <!-- ==================== 1. CLEAN VISITOR HOME VIEW ==================== -->
   <main id="public-home-view">
-    <section id="hero-section" class="hero-section">
-      <div id="hero-bg" class="hero-bg" style="background-image:url('https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1600&q=80');"></div>
-      <div class="hero-gradient"></div>
-      <div class="hero-content-wrap">
-        <div class="hero-story-card">
-          <div class="hero-story-body">
-            <div id="hero-tag" class="hero-slide-tag">DBT Star College &amp; SPPU NEP 2020 Campus</div>
-            <h1 id="hero-title">The Science and Soul of Higher Learning</h1>
-            <p id="hero-desc">Empowering students in New Sangvi, Pune with DBT Star science labs, SPPU NEP 2020 programs, digital admissions, and 24/7 AI campus assistance.</p>
-            <a id="hero-cta" href="#calendar-admission-section" class="hero-story-link">APPLY FOR 2026-27 ADMISSIONS &gt;</a>
-            <div id="hero-dots" class="hero-dots" aria-label="Slide indicators"></div>
-          </div>
+    <section class="hero-banner" id="hero-banner">
+      <div class="hero-content">
+        <div class="hero-tag">DBT STAR SCIENCE FEST • DEC 2026</div>
+        <h2>National Science &amp; Innovation Exhibition</h2>
+        <p>Students presenting working AI, IoT, and analytical science prototypes at Sangvi Campus.</p>
+        <a href="#events-gallery-section" class="btn btn-gold">VIEW CAMPUS EVENTS →</a>
+      </div>
+    </section>
+
+    <section class="kpi-strip">
+      <div class="kpi-item"><strong>35+</strong><span>UG, PG &amp; B.Voc Courses</span></div>
+      <div class="kpi-item"><strong>7</strong><span>SPPU Ph.D. Research Centres</span></div>
+      <div class="kpi-item"><strong>4,500+</strong><span>Active Sangvi Students</span></div>
+      <div class="kpi-item"><strong>37 Yrs</strong><span>PDEA Academic Excellence</span></div>
+    </section>
+
+    <section id="courses-directory-section" class="section-block">
+      <div class="section-kicker">ACADEMIC PROGRAMS &amp; MENTORS</div>
+      <h3>Departments, Courses &amp; Faculty Directory</h3>
+      <div class="cards-grid-4">
+        <div class="info-card">
+          <span class="tag-pill">Computer Science</span>
+          <h4>B.Sc. Computer Science (BCS) &amp; M.Sc.</h4>
+          <p><strong>Lead Faculty:</strong> Prof. S. Kulkarni</p>
+          <p><strong>Focus:</strong> Python, AI/ML, Data Structures, Cloud &amp; Web Systems (NEP 2020).</p>
+        </div>
+        <div class="info-card">
+          <span class="tag-pill">Commerce</span>
+          <h4>B.Com (NEP Honours) &amp; M.Com</h4>
+          <p><strong>Lead Faculty:</strong> Prof. M. Deshpande</p>
+          <p><strong>Focus:</strong> Accounting, Taxation, FinTech, Banking &amp; Commerce Analytics.</p>
+        </div>
+        <div class="info-card">
+          <span class="tag-pill">Science &amp; Research</span>
+          <h4>B.Sc. Chemistry, Biotech &amp; Ph.D.</h4>
+          <p><strong>Facility:</strong> DBT Star Laboratories</p>
+          <p><strong>Focus:</strong> Analytical Chemistry, Biotechnology &amp; SPPU Research Centres.</p>
+        </div>
+        <div class="info-card">
+          <span class="tag-pill">Arts &amp; Humanities</span>
+          <h4>B.A. &amp; M.A. Humanities</h4>
+          <p><strong>Focus:</strong> Marathi, English, Economics, Political Science &amp; Social Sciences.</p>
         </div>
       </div>
     </section>
 
-    <div class="metrics-strip">
-      <div class="metrics-grid">
-        <div class="metric-item"><strong>35+</strong><span>UG, PG &amp; B.Voc Courses</span></div>
-        <div class="metric-item"><strong>7</strong><span>SPPU Ph.D. Research Centres</span></div>
-        <div class="metric-item"><strong>4,500+</strong><span>Active Sangvi Students</span></div>
-        <div class="metric-item"><strong>37 Yrs</strong><span>PDEA Academic Excellence</span></div>
-      </div>
-    </div>
+    <section id="events-gallery-section" class="section-block">
+      <div class="section-kicker">SANGVI CAMPUS HIGHLIGHTS</div>
+      <h3>College Events &amp; Photo Gallery</h3>
+      <div id="events-grid" class="cards-grid-2"></div>
+    </section>
 
-    <section id="courses-directory-section" class="section">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-kicker">Academic Programs &amp; Mentors</div>
-            <h2 class="section-title">Departments, Courses &amp; Faculty Directory</h2>
-          </div>
+    <section id="admissions-calendar-section" class="section-block">
+      <div class="cards-grid-2">
+        <div class="info-card">
+          <div class="section-kicker">SPPU SCHEDULE</div>
+          <h4>Live Academic Calendar</h4>
+          <div id="calendar-list"></div>
         </div>
-        <div class="grid-cards">
-          <div class="card">
-            <div>
-              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Computer Science</span>
-              <h3 style="font-size:17px;margin:10px 0 6px;">B.Sc. Computer Science (BCS) &amp; M.Sc.</h3>
-              <p style="font-size:13px;color:#475569;"><strong>Lead Faculty:</strong> Prof. S. Kulkarni<br><strong>Focus:</strong> Python, AI/ML, Data Structures, Cloud &amp; Web Systems (NEP 2020).</p>
-            </div>
+        <div class="info-card">
+          <div class="section-kicker">2026-27 ADMISSIONS &amp; PROGRESS</div>
+          <h4>Admission Application &amp; Live Status Tracker</h4>
+          <div class="track-box">
+            <input id="track-query" placeholder="Enter Ref ID (BGC-2026-0001) or Mobile" />
+            <button type="button" class="btn btn-purple btn-sm" onclick="trackAdmissionStatus()">Track Status</button>
           </div>
-          <div class="card">
-            <div>
-              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Commerce</span>
-              <h3 style="font-size:17px;margin:10px 0 6px;">B.Com (NEP Honours) &amp; M.Com</h3>
-              <p style="font-size:13px;color:#475569;"><strong>Lead Faculty:</strong> Prof. M. Deshpande<br><strong>Focus:</strong> Accounting, Taxation, FinTech, Banking &amp; Commerce Analytics.</p>
+          <div id="track-result" class="track-result"></div>
+          <hr class="soft-divider" />
+          <form id="inquiry-form" class="form-grid" onsubmit="submitInquiry(event)">
+            <div class="form-row-2">
+              <input id="inq-name" required placeholder="Student Full Name *" />
+              <input id="inq-phone" required placeholder="10-Digit Mobile *" />
             </div>
-          </div>
-          <div class="card">
-            <div>
-              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Science &amp; Research</span>
-              <h3 style="font-size:17px;margin:10px 0 6px;">B.Sc. Chemistry, Biotech &amp; Ph.D.</h3>
-              <p style="font-size:13px;color:#475569;"><strong>Facility:</strong> DBT Star Laboratories<br><strong>Focus:</strong> Analytical Chemistry, Biotechnology &amp; SPPU Research Centres.</p>
+            <div class="form-row-2">
+              <select id="inq-dept">
+                <option value="Computer Science|BCS">Computer Science (BCS)</option>
+                <option value="Commerce|BCOM">Commerce (B.Com NEP)</option>
+                <option value="Science & Research|BSC">Science &amp; Research (B.Sc.)</option>
+                <option value="Arts & Humanities|BA">Arts &amp; Humanities (B.A.)</option>
+              </select>
+              <select id="adm-year"></select>
             </div>
-          </div>
-          <div class="card">
-            <div>
-              <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">Arts &amp; Humanities</span>
-              <h3 style="font-size:17px;margin:10px 0 6px;">B.A. &amp; M.A. Humanities</h3>
-              <p style="font-size:13px;color:#475569;"><strong>Focus:</strong> Marathi, English, Economics, Political Science &amp; Social Sciences.</p>
+            <input id="inq-program" required placeholder="Program (e.g., 5th Std / B.Sc. CS / B.Com) *" />
+            <div class="form-row-2">
+              <input id="inq-pct" placeholder="12th / Last Exam % or Grade" />
+              <input id="inq-msg" placeholder="Scholarship / Query note" />
             </div>
-          </div>
+            <button type="submit" class="btn btn-gold">Submit Admission Application</button>
+          </form>
+          <div id="inquiry-feedback" class="feedback-msg"></div>
         </div>
       </div>
     </section>
 
-    <section id="events-gallery-section" class="section section-alt">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-kicker">Sangvi Campus Highlights</div>
-            <h2 class="section-title">College Events &amp; Photo Gallery</h2>
-          </div>
-        </div>
-        <div id="events-gallery-grid" class="grid-cards"></div>
-      </div>
-    </section>
-
-    <section id="calendar-admission-section" class="section">
-      <div class="container">
-        <div class="two-col">
-          <div class="panel-box">
-            <div class="section-kicker">SPPU Schedule</div>
-            <h3>Live Academic Calendar</h3>
-            <div id="calendar-list"></div>
-          </div>
-          <div class="panel-box">
-            <div class="section-kicker">2026-27 Admissions &amp; Progress</div>
-            <h3>Admission Application &amp; Live Status Tracker</h3>
-            <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:12px;margin:12px 0;">
-              <div style="display:flex;gap:8px;">
-                <input id="track-query-input" placeholder="Enter Ref ID (BGC-2026-0001) or Mobile" />
-                <button type="button" class="btn btn-outline btn-sm" onclick="trackAdmission()">Check Status</button>
-              </div>
-              <div id="track-result-box" style="display:none;margin-top:10px;"></div>
-            </div>
-            <form class="form-grid" onsubmit="submitAdmission(event)">
-              <div class="form-row-2">
-                <input id="adm-name" required placeholder="Student Full Name *" />
-                <input id="adm-phone" required placeholder="10-Digit Mobile *" />
-              </div>
-              <div class="form-row-2">
-                <select id="adm-program">
-                  <option value="B.Sc. Computer Science (BCS)|Computer Science|BCS">B.Sc. Computer Science (BCS)</option>
-                  <option value="B.Com (NEP 2020 Honours)|Commerce|BCOM">B.Com (NEP 2020 Honours)</option>
-                  <option value="B.Sc. Chemistry / Biotech|Chemistry|BSC">B.Sc. Chemistry / Biotech</option>
-                  <option value="B.A. Humanities|Arts|BA">B.A. Humanities</option>
-                </select>
-                <select id="adm-year">
-                  <option value="FY">First Year (FY)</option>
-                  <option value="SY">Second Year (SY)</option>
-                  <option value="TY">Third Year (TY)</option>
-                </select>
-              </div>
-              <div class="form-row-2">
-                <input id="adm-score" required placeholder="12th / Last % & Category *" />
-                <input id="adm-note" placeholder="Optional Note" />
-              </div>
-              <button type="submit" class="btn btn-purple">Submit Admission Application</button>
-            </form>
-            <div id="adm-confirmation" style="display:none;margin-top:12px;"></div>
-          </div>
+    <section id="notices-section" class="section-block">
+      <div class="section-kicker">OFFICIAL ANNOUNCEMENTS</div>
+      <div class="section-header-flex">
+        <h3>Live SPPU Circulars &amp; Notices</h3>
+        <div class="filter-chips">
+          <button type="button" class="chip active" onclick="filterNotices('ALL', this)">All</button>
+          <button type="button" class="chip" onclick="filterNotices('SPPU Exam', this)">SPPU Exam</button>
+          <button type="button" class="chip" onclick="filterNotices('Admission', this)">Admission</button>
+          <button type="button" class="chip" onclick="filterNotices('Scholarship', this)">Scholarship</button>
         </div>
       </div>
+      <div id="notices-list" class="cards-grid-2"></div>
     </section>
 
-    <section id="notices-section" class="section section-alt">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-kicker">Official Announcements</div>
-            <h2 class="section-title">Live SPPU Circulars &amp; Notices</h2>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-purple btn-sm" onclick="filterNotices('ALL')">All</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="filterNotices('SPPU Exam')">SPPU Exam</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="filterNotices('Admission')">Admission</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="filterNotices('Scholarship')">Scholarship</button>
-          </div>
+    <section id="about-scholarships-section" class="section-block">
+      <div class="cards-grid-2">
+        <div class="info-card">
+          <h4>About PDEA's Baburaoji Gholap College</h4>
+          <p>Established in 1989 under Pune District Education Association (PDEA) at New Sangvi, Pune, offering NEP 2020 curricula, DBT Star laboratories, and SPPU Ph.D. research centres.</p>
         </div>
-        <div class="panel-box">
-          <div id="notices-list"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="about-section" class="section">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="section-kicker">About, Scholarships &amp; Campus Info</div>
-            <h2 class="section-title">PDEA's Baburaoji Gholap College, Sangvi, Pune</h2>
-          </div>
-        </div>
-        <div class="two-col">
-          <div class="panel-box">
-            <div class="section-kicker">Institution Overview</div>
-            <h3>PDEA Legacy &amp; New Sangvi Campus</h3>
-            <p style="font-size:14px;color:#475569;line-height:1.6;margin:0 0 12px;">
-              Run by the Pune District Education Association (PDEA) in New Sangvi, Pune, Baburaoji Gholap College is affiliated with Savitribai Phule Pune University (SPPU) and offers UG, PG, B.Voc, and Ph.D. research programs.
-            </p>
-            <div class="list-item">
-              <h4>📍 Campus Location &amp; Office Hours</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">New Sangvi, Pune - 411027, Maharashtra • Office: Mon–Sat, 10:00 AM – 5:30 PM • Website: <code>pdeabgcollege.edu.in</code></p>
-            </div>
-          </div>
-          <div class="panel-box">
-            <div class="section-kicker">Scholarships &amp; Documents</div>
-            <h3>MahaDBT, EBC &amp; Admission Checklist</h3>
-            <div class="list-item">
-              <h4>🎓 Eligible Schemes</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">MahaDBT Post-Matric Scholarships, Rajarshi Chhatrapati Shahu Maharaj Shikshan Shulkh Shishyavrutti (EBC), and Minority/Category schemes as per rules.</p>
-            </div>
-            <div class="list-item" style="margin-bottom:0;">
-              <h4>📄 Key Documents</h4>
-              <p style="font-size:13px;color:#475569;margin:0;">10th &amp; 12th Marksheets, Leaving Certificate (LC), Aadhaar with bank seeding, ABC ID, Income Certificate, and Caste/Validity (if applicable).</p>
-            </div>
-          </div>
+        <div class="info-card">
+          <h4>Scholarships &amp; Student Support</h4>
+          <p>MahaDBT Post-Matric Scholarships, EBC schemes, ABC ID linkage guidance, and 24/7 multilingual campus helpdesk support.</p>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- ==================== 2. DEDICATED ROLE PORTAL VIEW ==================== -->
-  <section id="role-portal-view" style="display:none;">
-    <div class="portal-dashboard-bar">
-      <div class="container" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-        <div>
-          <div id="portal-role-kicker" class="section-kicker" style="margin-bottom:2px;">ROLE DASHBOARD</div>
-          <h2 id="portal-role-heading" style="margin:0;font-size:20px;font-weight:800;">Welcome</h2>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="showPublicHome()">← Home Page</button>
-          <button type="button" class="btn btn-gold btn-sm" onclick="logoutActiveSession()">Logout</button>
-        </div>
+  <!-- STUDENT WORKSPACE -->
+  <section id="student-dashboard-panel" class="workspace-panel hidden">
+    <div class="ws-topbar">
+      <div>
+        <div class="section-kicker" id="stu-ws-kicker">STUDENT PORTAL</div>
+        <h2 id="stu-ws-title">Student Dashboard</h2>
+      </div>
+      <div class="ws-top-btns">
+        <button type="button" class="btn btn-outline btn-sm" onclick="backToHome()">← Home Page</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="logoutSession()">Logout</button>
       </div>
     </div>
-
-    <!-- STUDENT DASHBOARD -->
-    <div id="student-dashboard-panel" class="section" style="display:none;padding-top:26px;">
-      <div class="container">
-        <div id="student-id-card" class="id-card-box"></div>
-
-        <div class="kpi-grid">
-          <div class="kpi-box"><strong id="stu-att-pct">0%</strong><span>Attendance (<span id="stu-att-ratio">0/0</span>)</span></div>
-          <div class="kpi-box"><strong id="stu-marks-avg">-</strong><span>Internal / Practical Avg</span></div>
-          <div class="kpi-box"><strong id="stu-assign-cnt">0</strong><span>Active Assignments</span></div>
-          <div class="kpi-box"><strong id="stu-meet-cnt">0</strong><span>Live Class Call Rooms</span></div>
-        </div>
-
-        <div class="section-head" style="margin-bottom:14px;">
-          <div>
-            <div class="section-kicker">Department &amp; Class Auto-Filtered</div>
-            <h3 class="section-title" style="font-size:20px;">My Class Time Table &amp; Live Google Meet Call Rooms</h3>
-          </div>
-          <div id="student-std-filter-bar" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
-        </div>
-
-        <div id="student-timetable-box" class="panel-box" style="padding:0;overflow-x:auto;margin-bottom:20px;"></div>
-        <div id="student-call-cards" class="grid-cards" style="margin-bottom:26px;"></div>
-
-        <div class="two-col" style="margin-bottom:22px;">
-          <div class="panel-box">
-            <h3>📊 My Attendance &amp; Marks</h3>
-            <div id="student-attendance-list" style="margin-bottom:14px;"></div>
-            <h4>Internal / Practical Marks</h4>
-            <div id="student-marks-list"></div>
-          </div>
-          <div class="panel-box">
-            <h3>📝 Assignments &amp; Study Notes</h3>
-            <div id="student-assignments-list" style="margin-bottom:14px;"></div>
-            <h4>Department Study Notes</h4>
-            <div id="student-materials-list"></div>
+    <div id="stu-digital-pass" class="pass-card"></div>
+    <div id="stu-kpi-row" class="kpi-strip"></div>
+    <div class="cards-grid-2">
+      <div class="info-card">
+        <div class="section-header-flex">
+          <h4>My Class Time Table &amp; Live Google Meet Call Rooms</h4>
+          <div class="filter-chips">
+            <button type="button" id="btn-filter-my-std" class="chip active" onclick="setStudentLectureScope('std')">My Std</button>
+            <button type="button" id="btn-filter-all-dept" class="chip" onclick="setStudentLectureScope('all')">All Dept</button>
           </div>
         </div>
+        <div id="stu-lectures-list"></div>
+      </div>
+      <div class="info-card">
+        <h4>Doubt Room &amp; Study Notes</h4>
+        <div id="stu-doubt-box"></div>
+        <hr class="soft-divider" />
+        <div id="stu-materials-list"></div>
       </div>
     </div>
-
-    <!-- FACULTY DASHBOARD -->
-    <div id="faculty-dashboard-panel" class="section" style="display:none;padding-top:26px;">
-      <div class="container">
-        <div class="ws-grid">
-          <div class="ws-card">
-            <h4>🎓 My Department Students (<span id="fac-stu-count">0</span>)</h4>
-            <div id="ws-faculty-students" style="max-height:260px;overflow-y:auto;"></div>
-          </div>
-
-          <div class="ws-card">
-            <h4>📹 Schedule Google Meet Call Room</h4>
-            <form class="form-grid" onsubmit="facultyCreateLecture(event)">
-              <input id="lec-subject" required placeholder="Subject Name (e.g., Data Structures) *" />
-              <input id="lec-class" required placeholder="Class / Std (e.g., SY B.Sc. Computer Science) *" />
-              <div class="form-row-2">
-                <input id="lec-start" type="time" value="10:00" required />
-                <input id="lec-end" type="time" value="11:00" required />
-              </div>
-              <input id="lec-room" value="Google Meet Live" placeholder="Room / Mode" />
-              <input id="lec-link" value="https://meet.google.com/new" placeholder="Google Meet URL" />
-              <button type="submit" class="btn btn-purple btn-sm">+ Publish Lecture &amp; Call Room</button>
-            </form>
-            <div id="ws-my-lectures" style="margin-top:12px;"></div>
-          </div>
-
-          <div class="ws-card">
-            <h4>✅ Mark Class Attendance</h4>
-            <form class="form-grid" onsubmit="facultyMarkAttendance(event)">
-              <input id="att-roll" required placeholder="Student Roll ID (e.g., BGC-BCS-SY-2026-01) *" />
-              <input id="att-name" required placeholder="Student Full Name *" />
-              <div class="form-row-2">
-                <input id="att-class" required placeholder="Class / Std *" value="SY B.Sc. Computer Science" />
-                <input id="att-date" required placeholder="Date (e.g., 16 Dec 2026) *" />
-              </div>
-              <div class="form-row-2">
-                <input id="att-subject" required placeholder="Subject *" />
-                <select id="att-status">
-                  <option value="Present">Present</option>
-                  <option value="Absent">Absent</option>
-                </select>
-              </div>
-              <button type="submit" class="btn btn-purple btn-sm">Save Attendance</button>
-            </form>
-          </div>
-
-          <div class="ws-card">
-            <h4>🏅 Enter Marks &amp; Assignment</h4>
-            <form class="form-grid" onsubmit="facultyAddMarks(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:10px;margin-bottom:10px;">
-              <div class="form-row-2">
-                <input id="mrk-roll" required placeholder="Student Roll ID *" />
-                <input id="mrk-name" required placeholder="Student Name *" />
-              </div>
-              <div class="form-row-2">
-                <input id="mrk-class" required placeholder="Class / Std *" value="SY B.Sc. Computer Science" />
-                <input id="mrk-subject" required placeholder="Subject *" />
-              </div>
-              <div class="form-row-2">
-                <input id="mrk-got" type="number" step="0.5" required placeholder="Marks Obtained *" />
-                <input id="mrk-max" type="number" step="0.5" required placeholder="Max Marks *" value="50" />
-              </div>
-              <button type="submit" class="btn btn-gold btn-sm">+ Save Marks</button>
-            </form>
-            <form class="form-grid" onsubmit="facultyCreateAssignment(event)">
-              <input id="asg-title" required placeholder="Assignment Title *" />
-              <div class="form-row-2">
-                <input id="asg-class" required placeholder="Class / Std *" value="SY B.Sc. Computer Science" />
-                <input id="asg-subject" required placeholder="Subject *" />
-              </div>
-              <input id="asg-due" required placeholder="Due Date (e.g., 30 Dec 2026) *" />
-              <button type="submit" class="btn btn-purple btn-sm">+ Publish Assignment</button>
-            </form>
-          </div>
-
-          <div class="ws-card">
-            <h4>📚 Upload Study Notes (Link or PDF)</h4>
-            <form class="form-grid" onsubmit="facultyUploadMaterial(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:10px;margin-bottom:10px;">
-              <input id="mat-title" required placeholder="Notes Title *" />
-              <div class="form-row-2">
-                <input id="mat-year" required placeholder="Class Year *" />
-                <input id="mat-subject" required placeholder="Subject *" />
-              </div>
-              <input id="mat-link" value="https://www.pdeabgcollege.edu.in/" placeholder="PDF / Drive Link" />
-              <textarea id="mat-summary" rows="2" placeholder="Summary / key topics..."></textarea>
-              <button type="submit" class="btn btn-purple btn-sm">+ Publish Notes Link</button>
-            </form>
-            <form class="form-grid" onsubmit="facultyUploadMaterialFile(event)">
-              <input name="title" required placeholder="PDF / File Notes Title *" />
-              <div class="form-row-2">
-                <input name="course_year" required placeholder="Class Year *" />
-                <input name="subject" required placeholder="Subject *" />
-              </div>
-              <input name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.txt" required />
-              <button type="submit" class="btn btn-gold btn-sm">⬆ Upload Notes File</button>
-            </form>
-          </div>
-
-          <div class="ws-card">
-            <h4>💬 Private Student Doubts Inbox</h4>
-            <div id="ws-doubts-inbox" style="max-height:360px;overflow-y:auto;"></div>
-          </div>
-        </div>
+    <div class="cards-grid-2" style="margin-top:16px;">
+      <div class="info-card">
+        <h4>My Attendance &amp; Internal Marks</h4>
+        <div id="stu-attendance-marks"></div>
       </div>
-    </div>
-
-    <!-- ADMIN DASHBOARD -->
-    <div id="admin-dashboard-panel" class="section" style="display:none;padding-top:26px;">
-      <div class="container">
-        <div class="kpi-grid">
-          <div class="kpi-box"><strong id="kpi-students">0</strong><span>Total Admitted Students</span></div>
-          <div class="kpi-box"><strong id="kpi-pending">0</strong><span>Pending Admissions</span></div>
-          <div class="kpi-box"><strong id="kpi-staff">0</strong><span>Active Staff</span></div>
-          <div class="kpi-box"><strong id="kpi-doubts">0</strong><span>Open Doubts</span></div>
-        </div>
-
-        <div class="ws-grid">
-          <div class="ws-card">
-            <h4>📊 Total Admitted Students (<span id="adm-total-stu-count">0</span>)</h4>
-            <div style="margin-bottom:8px;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="downloadAdminAdmissionsCsv()">⬇ Export CSV</button>
-            </div>
-            <div id="ws-admin-all-students" style="max-height:260px;overflow-y:auto;"></div>
-          </div>
-
-          <div class="ws-card">
-            <h4>👨‍🏫 Staff Accounts &amp; Password Control</h4>
-            <form class="form-grid" onsubmit="adminCreateStaff(event)">
-              <input id="stf-name" required placeholder="Full Name *" />
-              <input id="stf-email" type="email" required placeholder="Email *" />
-              <div class="form-row-2">
-                <input id="stf-phone" required placeholder="10-Digit Mobile *" />
-                <input id="stf-pass" required placeholder="Initial Password *" value="Faculty@BGC2026" />
-              </div>
-              <div class="form-row-2">
-                <select id="stf-role">
-                  <option value="faculty">Faculty (Teacher)</option>
-                  <option value="admin">Office Admin</option>
-                </select>
-                <select id="stf-dept">
-                  <option value="Computer Science">Computer Science</option>
-                  <option value="Commerce">Commerce</option>
-                  <option value="Chemistry">Chemistry</option>
-                  <option value="Arts">Arts</option>
-                  <option value="Central Administration">Central Administration</option>
-                </select>
-              </div>
-              <button type="submit" class="btn btn-purple btn-sm">+ Create Staff Login</button>
-            </form>
-            <div id="ws-staff-list" style="margin-top:12px;max-height:240px;overflow-y:auto;"></div>
-          </div>
-
-          <div class="ws-card">
-            <h4>🎓 Admissions Approval, Roll No. &amp; Promotion</h4>
-            <form class="form-grid" onsubmit="adminDirectEnrollStudent(event)" style="border-bottom:1px solid #E2E8F0;padding-bottom:12px;margin-bottom:10px;">
-              <div class="form-row-2">
-                <input id="adm-direct-name" required placeholder="Student Full Name *" />
-                <input id="adm-direct-phone" required placeholder="Student Mobile *" />
-              </div>
-              <div class="form-row-2">
-                <select id="adm-direct-program">
-                  <option value="B.Sc. Computer Science (BCS)|Computer Science|BCS">B.Sc. CS (BCS)</option>
-                  <option value="B.Com (NEP 2020 Honours)|Commerce|BCOM">B.Com Honours</option>
-                  <option value="B.Sc. Chemistry / Biotech|Chemistry|BSC">B.Sc. Chemistry</option>
-                  <option value="B.A. Humanities|Arts|BA">B.A. Humanities</option>
-                </select>
-                <select id="adm-direct-year">
-                  <option value="FY">FY</option>
-                  <option value="SY">SY</option>
-                  <option value="TY">TY</option>
-                </select>
-              </div>
-              <button type="submit" class="btn btn-gold btn-sm">+ Direct Enroll &amp; Generate Roll No.</button>
-            </form>
-            <div id="ws-inquiries-list" style="max-height:240px;overflow-y:auto;"></div>
-          </div>
-
-          <div class="ws-card">
-            <h4>📢 Publish &amp; Manage Circulars</h4>
-            <form class="form-grid" onsubmit="adminCreateNotice(event)">
-              <input id="not-title" required placeholder="Circular / Notice Title *" />
-              <select id="not-cat">
-                <option value="Admission">Admission</option>
-                <option value="SPPU Exam">SPPU Exam</option>
-                <option value="Scholarship">Scholarship</option>
-                <option value="General">General</option>
-              </select>
-              <textarea id="not-desc" rows="2" required placeholder="Notice details..."></textarea>
-              <button type="submit" class="btn btn-purple btn-sm">+ Publish Circular</button>
-            </form>
-            <div id="ws-notices-list" style="margin-top:12px;max-height:170px;overflow-y:auto;"></div>
-          </div>
-
-          <div class="ws-card">
-            <h4>📅 Manage Academic Calendar</h4>
-            <form class="form-grid" onsubmit="adminCreateCalendar(event)">
-              <div class="form-row-2">
-                <input id="cal-date" required placeholder="Date (e.g., 10 Jan 2027) *" />
-                <select id="cal-type">
-                  <option value="Exam">Exam</option>
-                  <option value="Scholarship">Scholarship</option>
-                  <option value="Event">Event</option>
-                  <option value="Holiday">Holiday</option>
-                </select>
-              </div>
-              <input id="cal-title" required placeholder="Event Title *" />
-              <input id="cal-details" required placeholder="Venue / Instructions *" />
-              <button type="submit" class="btn btn-purple btn-sm">+ Add to Calendar</button>
-            </form>
-            <div id="ws-calendar-list" style="margin-top:12px;max-height:150px;overflow-y:auto;"></div>
-          </div>
-
-          <div class="ws-card">
-            <h4>📸 Upload &amp; Manage Event Gallery</h4>
-            <form class="form-grid" onsubmit="adminUploadEventFile(event)">
-              <input name="title" required placeholder="Event Title *" />
-              <input name="tag" required placeholder="Tag (e.g., Science Fest 2026) *" />
-              <input name="description" required placeholder="Caption *" />
-              <input name="file" type="file" accept="image/*" required />
-              <button type="submit" class="btn btn-purple btn-sm">Upload Photo</button>
-            </form>
-            <div id="ws-events-list" style="margin-top:12px;max-height:150px;overflow-y:auto;"></div>
-          </div>
-        </div>
+      <div class="info-card">
+        <h4>Assignments</h4>
+        <div id="stu-assignments-list"></div>
       </div>
     </div>
   </section>
 
-  <footer>PDEA's Baburaoji Gholap College, New Sangvi, Pune - 411027 • pdeabgcollege.edu.in</footer>
+  <!-- FACULTY WORKSPACE -->
+  <section id="faculty-dashboard-panel" class="workspace-panel hidden">
+    <div class="ws-topbar">
+      <div>
+        <div class="section-kicker" id="fac-ws-kicker">FACULTY WORKSPACE</div>
+        <h2 id="fac-ws-title">Faculty Dashboard</h2>
+      </div>
+      <div class="ws-top-btns">
+        <button type="button" class="btn btn-outline btn-sm" onclick="backToHome()">← Home Page</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="logoutSession()">Logout</button>
+      </div>
+    </div>
+    <div class="ws-grid">
+      <div class="ws-card">
+        <h4>👨‍🎓 My Department Students</h4>
+        <div id="fac-students-list"></div>
+      </div>
+      <div class="ws-card">
+        <h4>🎥 Schedule Google Meet Call Room</h4>
+        <form class="form-grid" onsubmit="facultyCreateLecture(event)">
+          <input id="lec-subject" required placeholder="Subject Name *" />
+          <input id="lec-class" required placeholder="Class / Std (e.g., 5th Std or SY B.Sc.) *" />
+          <div class="form-row-2">
+            <input id="lec-start" value="10:00" placeholder="Start Time" />
+            <input id="lec-end" value="11:00" placeholder="End Time" />
+          </div>
+          <input id="lec-room" value="Google Meet Live" placeholder="Room / Mode" />
+          <input id="lec-link" required value="https://meet.google.com/new" placeholder="Google Meet Link *" />
+          <button type="submit" class="btn btn-purple btn-sm">+ Publish Lecture &amp; Call Room</button>
+        </form>
+        <div id="fac-lectures-list" style="margin-top:12px;"></div>
+      </div>
+      <div class="ws-card">
+        <h4>✅ Mark Class Attendance</h4>
+        <form class="form-grid" onsubmit="facultyMarkAttendance(event)">
+          <input id="att-roll" required placeholder="Student Roll ID *" />
+          <input id="att-name" required placeholder="Student Full Name *" />
+          <div class="form-row-2">
+            <input id="att-class" required placeholder="Class / Std *" />
+            <input id="att-date" required placeholder="Date (e.g., 16 Dec 2026) *" />
+          </div>
+          <div class="form-row-2">
+            <input id="att-subject" required placeholder="Subject *" />
+            <select id="att-status">
+              <option value="Present">Present</option>
+              <option value="Absent">Absent</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-purple btn-sm">Save Attendance</button>
+        </form>
+      </div>
+      <div class="ws-card">
+        <h4>📝 Enter Marks &amp; Assignment</h4>
+        <form class="form-grid" onsubmit="facultyAddMarks(event)">
+          <div class="form-row-2">
+            <input id="mk-roll" required placeholder="Roll ID *" />
+            <input id="mk-name" required placeholder="Student Name *" />
+          </div>
+          <div class="form-row-2">
+            <input id="mk-class" required placeholder="Class / Std *" />
+            <input id="mk-subject" required placeholder="Subject *" />
+          </div>
+          <div class="form-row-2">
+            <input id="mk-obtained" type="number" step="0.5" required placeholder="Marks Obtained *" />
+            <input id="mk-max" type="number" step="0.5" value="50" required placeholder="Max Marks *" />
+          </div>
+          <button type="submit" class="btn btn-gold btn-sm">+ Save Marks</button>
+        </form>
+        <hr class="soft-divider" />
+        <form class="form-grid" onsubmit="facultyCreateAssignment(event)">
+          <input id="asg-title" required placeholder="Assignment Title *" />
+          <div class="form-row-2">
+            <input id="asg-class" required placeholder="Class / Std *" />
+            <input id="asg-subject" required placeholder="Subject *" />
+          </div>
+          <input id="asg-due" required placeholder="Due Date (e.g., 30 Dec 2026) *" />
+          <button type="submit" class="btn btn-purple btn-sm">+ Publish Assignment</button>
+        </form>
+      </div>
+      <div class="ws-card">
+        <h4>📚 Upload Study Notes (Link or PDF)</h4>
+        <form class="form-grid" onsubmit="facultyPublishNoteLink(event)">
+          <input id="nt-title" required placeholder="Notes Title *" />
+          <div class="form-row-2">
+            <input id="nt-year" required placeholder="Class / Std *" />
+            <input id="nt-subject" required placeholder="Subject *" />
+          </div>
+          <input id="nt-link" required value="https://www.pdeabgcollege.edu.in/" placeholder="Resource Link *" />
+          <input id="nt-summary" placeholder="Summary / key topics" />
+          <button type="submit" class="btn btn-purple btn-sm">+ Publish Notes Link</button>
+        </form>
+        <hr class="soft-divider" />
+        <form class="form-grid" onsubmit="facultyUploadNoteFile(event)">
+          <input id="ntf-title" required placeholder="PDF / File Notes Title *" />
+          <div class="form-row-2">
+            <input id="ntf-year" required placeholder="Class / Std *" />
+            <input id="ntf-subject" required placeholder="Subject *" />
+          </div>
+          <input id="ntf-file" type="file" required />
+          <button type="submit" class="btn btn-gold btn-sm">↑ Upload Notes File</button>
+        </form>
+      </div>
+      <div class="ws-card">
+        <h4>💬 Private Student Doubts Inbox</h4>
+        <div id="fac-doubts-list"></div>
+      </div>
+    </div>
+  </section>
 
-  <button class="sticky-ai-launcher" onclick="toggleAiChat()"><span>💬</span><span>BG-AI Helpdesk</span></button>
-  <div id="ai-chat-popup" class="ai-chat-popup">
-    <div class="ai-popup-header">
-      <div><strong>BG-AI Campus Assistant</strong><div style="font-size:11px;color:#FDE68A;">EN / हिंदी / मराठी</div></div>
-      <button class="close-x" onclick="toggleAiChat(false)">✕</button>
+  <!-- ADMIN WORKSPACE -->
+  <section id="admin-dashboard-panel" class="workspace-panel hidden">
+    <div class="ws-topbar">
+      <div>
+        <div class="section-kicker">CENTRAL OFFICE ADMINISTRATION</div>
+        <h2 id="admin-ws-title">Dr. Principal / Office Admin — Admin Dashboard</h2>
+      </div>
+      <div class="ws-top-btns">
+        <button type="button" class="btn btn-outline btn-sm" onclick="backToHome()">← Home Page</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="logoutSession()">Logout</button>
+      </div>
     </div>
-    <div id="ai-messages" class="ai-messages">
-      <div class="msg-bubble msg-bot"><strong>Namaskar! Welcome to Baburaoji Gholap College, Sangvi.</strong><br>Ask me about admissions, courses, scholarships, or campus timings in English, हिंदी, or मराठी.</div>
+    <div id="admin-kpi-row" class="kpi-strip"></div>
+    <div class="ws-grid">
+      <div class="ws-card">
+        <div class="section-header-flex">
+          <h4>🎓 Total Admitted Students</h4>
+          <button type="button" class="btn btn-outline btn-sm" onclick="adminExportCsv()">↓ Export CSV</button>
+        </div>
+        <div id="admin-admitted-list"></div>
+      </div>
+
+      <div class="ws-card">
+        <h4>🏫 Create Class, Subject &amp; Teacher Screen</h4>
+        <div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-gold btn-sm" onclick="adminSeed1To10()">⚡ Load 1st–10th Std</button>
+        </div>
+        <form class="form-grid" onsubmit="adminCreateClass(event)">
+          <div class="form-row-2">
+            <input id="cls-name" required placeholder="Class / Std (e.g., 5th Std) *" />
+            <input id="cls-order" type="number" min="1" max="99" placeholder="Order (1-10)" />
+          </div>
+          <input id="cls-subject" required placeholder="Subject(s) (e.g., Science, Maths & English) *" />
+          <select id="cls-teacher-screen" required>
+            <option value="Live Classroom, Attendance & Doubts">Teacher Screen: Live Classroom, Attendance &amp; Doubts</option>
+            <option value="Interactive Quiz, Marks & Assignments">Teacher Screen: Interactive Quiz, Marks &amp; Assignments</option>
+            <option value="Lab & Practical Activity Screen">Teacher Screen: Lab &amp; Practical Activity Screen</option>
+            <option value="Board Exam Prep & Notes Screen">Teacher Screen: Board Exam Prep &amp; Notes Screen</option>
+          </select>
+          <button type="submit" class="btn btn-purple btn-sm">+ Save Class &amp; Subject Config</button>
+        </form>
+        <div id="ws-classes-list" style="margin-top:12px;max-height:190px;overflow-y:auto;"></div>
+      </div>
+
+      <div class="ws-card">
+        <h4>👩‍🏫 Manage Faculty Categories</h4>
+        <form class="form-grid" onsubmit="adminCreateFacultyCategory(event)">
+          <input id="fcat-name" required placeholder="Category Name (e.g., Lab Instructor) *" />
+          <input id="fcat-desc" placeholder="Role / Responsibility note" />
+          <button type="submit" class="btn btn-purple btn-sm">+ Add Faculty Category</button>
+        </form>
+        <div id="ws-faculty-categories-list" style="margin-top:12px;max-height:170px;overflow-y:auto;"></div>
+      </div>
+
+      <div class="ws-card">
+        <h4>🔐 Staff Accounts &amp; Password Control</h4>
+        <form class="form-grid" onsubmit="adminCreateStaff(event)">
+          <input id="stf-name" required placeholder="Full Name *" />
+          <input id="stf-email" type="email" required placeholder="Email *" />
+          <div class="form-row-2">
+            <input id="stf-phone" required placeholder="10-Digit Mobile *" />
+            <input id="stf-pass" value="Faculty@BGC2026" required placeholder="Password *" />
+          </div>
+          <div class="form-row-2">
+            <select id="stf-role">
+              <option value="faculty">Faculty (Teacher)</option>
+              <option value="admin">Admin</option>
+            </select>
+            <select id="staff-category"></select>
+          </div>
+          <input id="stf-dept" required value="Computer Science" placeholder="Department *" />
+          <button type="submit" class="btn btn-purple btn-sm">+ Create Staff Login</button>
+        </form>
+        <div id="admin-staff-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="ws-card">
+        <h4>📋 Admissions Approval, Roll No. &amp; Promotion</h4>
+        <form class="form-grid" onsubmit="adminDirectEnroll(event)">
+          <div class="form-row-2">
+            <input id="denr-name" required placeholder="Student Full Name *" />
+            <input id="denr-phone" required placeholder="Student Mobile *" />
+          </div>
+          <div class="form-row-2">
+            <select id="denr-dept">
+              <option value="Computer Science|BCS">B.Sc. CS (BCS)</option>
+              <option value="Commerce|BCOM">B.Com (NEP)</option>
+              <option value="Science & Research|BSC">B.Sc. Science</option>
+              <option value="Arts & Humanities|BA">B.A. Humanities</option>
+            </select>
+            <select id="adm-direct-year"></select>
+          </div>
+          <button type="submit" class="btn btn-gold btn-sm">+ Direct Enroll &amp; Generate Roll No.</button>
+        </form>
+        <div id="admin-inquiries-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="ws-card">
+        <h4>📢 Publish &amp; Manage Circulars</h4>
+        <form class="form-grid" onsubmit="adminCreateNotice(event)">
+          <input id="not-title" required placeholder="Circular / Notice Title *" />
+          <select id="not-cat">
+            <option value="SPPU Exam">SPPU Exam</option>
+            <option value="Admission">Admission</option>
+            <option value="Scholarship">Scholarship</option>
+            <option value="General">General</option>
+          </select>
+          <textarea id="not-desc" required placeholder="Notice details..."></textarea>
+          <button type="submit" class="btn btn-purple btn-sm">+ Publish Circular</button>
+        </form>
+        <div id="admin-notices-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="ws-card">
+        <h4>📅 Manage Academic Calendar</h4>
+        <form class="form-grid" onsubmit="adminCreateCalendar(event)">
+          <div class="form-row-2">
+            <input id="cal-date" required placeholder="Date (e.g., 10 Jan 2027) *" />
+            <input id="cal-type" value="Exam" placeholder="Type" />
+          </div>
+          <input id="cal-title" required placeholder="Event Title *" />
+          <input id="cal-details" placeholder="Venue / Instructions" />
+          <button type="submit" class="btn btn-purple btn-sm">+ Add to Calendar</button>
+        </form>
+        <div id="admin-calendar-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="ws-card">
+        <h4>🖼️ Upload &amp; Manage Event Gallery</h4>
+        <form class="form-grid" onsubmit="adminUploadEvent(event)">
+          <input id="ev-title" required placeholder="Event Title *" />
+          <input id="ev-tag" value="Science Fest 2026" placeholder="Tag" />
+          <input id="ev-desc" placeholder="Caption" />
+          <input id="ev-file" type="file" accept="image/*" required />
+          <button type="submit" class="btn btn-purple btn-sm">Upload Photo</button>
+        </form>
+        <div id="admin-events-list" style="margin-top:12px;"></div>
+      </div>
     </div>
-    <div class="ai-chips-bar">
-      <button class="quick-chip" onclick="sendAiPrompt('Admission documents required')">Admission Docs</button>
-      <button class="quick-chip" onclick="sendAiPrompt('MahaDBT scholarships')">Scholarships</button>
-      <button class="quick-chip" onclick="sendAiPrompt('हिंदी में जानकारी')">हिंदी</button>
-      <button class="quick-chip" onclick="sendAiPrompt('मराठीत माहिती')">मराठी</button>
+  </section>
+
+  <!-- LOGIN & OTP MODAL -->
+  <div id="login-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <button type="button" class="modal-close" onclick="closeLoginModal()">✕</button>
+      <div id="login-form-box">
+        <h3>Unified Campus Login</h3>
+        <p class="muted-text">Staff / Admin: enter Email &amp; Password • Student: enter Roll ID &amp; Mobile</p>
+        <form class="form-grid" onsubmit="submitUnifiedLogin(event)">
+          <input id="login-identifier" required placeholder="Email (admin@bgc.edu.in) or Roll ID" />
+          <input id="login-secret" type="password" required placeholder="Password or Registered Mobile" />
+          <button type="submit" class="btn btn-purple">Sign In</button>
+        </form>
+        <button type="button" class="link-btn" onclick="showForgotPasswordBox()">Staff Forgot Password? Real-Time OTP Reset</button>
+      </div>
+
+      <div id="forgot-password-box" class="hidden">
+        <h3>Staff OTP Password Reset</h3>
+        <form class="form-grid" onsubmit="requestStaffOtp(event)">
+          <input id="otp-email" type="email" required placeholder="Registered Email (faculty.cs@bgc.edu.in)" />
+          <input id="otp-phone" required placeholder="Registered Mobile (9823010002)" />
+          <button type="submit" class="btn btn-gold">Send 6-Digit Real-Time OTP</button>
+        </form>
+        <form id="verify-otp-form" class="form-grid hidden" style="margin-top:12px;" onsubmit="verifyOtpAndReset(event)">
+          <input id="otp-code" required placeholder="Enter 6-Digit OTP" />
+          <input id="otp-new-pass" type="password" required placeholder="New Password (min 6 chars)" />
+          <button type="submit" class="btn btn-purple">Reset Password</button>
+        </form>
+        <div id="otp-status-msg" class="feedback-msg"></div>
+        <button type="button" class="link-btn" onclick="showLoginBox()">← Back to Login</button>
+      </div>
     </div>
-    <form class="ai-input-row" onsubmit="handleAiSubmit(event)">
-      <input id="ai-input" placeholder="Ask a question..." />
+  </div>
+
+  <!-- BG-AI HELPDESK DRAWER -->
+  <div id="bg-ai-drawer" class="chat-drawer hidden">
+    <div class="chat-header">
+      <div>
+        <strong>BG-AI Campus Assistant</strong>
+        <div class="chat-sub">EN / हिंदी / मराठी</div>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-light" onclick="toggleChatDrawer(false)">✕</button>
+    </div>
+    <div id="chat-messages" class="chat-messages">
+      <div class="chat-msg bot">Namaskar! Ask me about Baburaoji Gholap College admissions, courses, scholarships, or exam schedules in English, Hindi, or Marathi.</div>
+    </div>
+    <div class="chat-quick-chips">
+      <button type="button" class="chip" onclick="sendQuickPrompt('What documents are required for admission?')">Admission Docs</button>
+      <button type="button" class="chip" onclick="sendQuickPrompt('Tell me about MahaDBT and EBC scholarships')">Scholarships</button>
+      <button type="button" class="chip" onclick="sendQuickPrompt('कॉलेज के कोर्सेस की जानकारी हिंदी में दें')">हिंदी</button>
+      <button type="button" class="chip" onclick="sendQuickPrompt('प्रवेश प्रक्रियेबद्दल माहिती मराठीत सांगा')">मराठी</button>
+    </div>
+    <form class="chat-input-row" onsubmit="sendChatMessage(event)">
+      <input id="chat-input" required placeholder="Ask a question..." />
       <button type="submit" class="btn btn-purple btn-sm">Send</button>
     </form>
   </div>
 
-  <!-- Doubt Room Modal -->
-  <div id="doubt-modal" class="modal-backdrop">
-    <div class="modal-card">
-      <div class="modal-header"><h3 id="doubt-modal-title">Private Doubt Room</h3><button class="close-x" onclick="closeModal('doubt-modal')">✕</button></div>
-      <div class="modal-body">
-        <div id="doubt-thread-list" style="max-height:240px;overflow-y:auto;margin-bottom:12px;"></div>
-        <form class="form-grid" onsubmit="postStudentDoubt(event)">
-          <div class="form-row-2">
-            <input id="dbt-student" readonly />
-            <input id="dbt-class" readonly />
-          </div>
-          <input id="dbt-topic" required placeholder="Lecture Topic / Unit *" />
-          <textarea id="dbt-question" rows="2" required placeholder="Ask your doubt privately to your subject faculty..."></textarea>
-          <button type="submit" class="btn btn-purple">Send Doubt</button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- Unified Login & Real-Time OTP Modal -->
-  <div id="auth-modal" class="modal-backdrop">
-    <div class="modal-card">
-      <div class="modal-header"><h3>Unified Portal Login</h3><button class="close-x" onclick="closeModal('auth-modal')">✕</button></div>
-      <div class="modal-body">
-        <div id="auth-login-view">
-          <div class="alert-banner alert-info" style="font-size:12px;">
-            <strong>Auto-Role Portal Login:</strong><br>
-            • <strong>Student:</strong> Roll ID (<code>BGC-BCS-SY-2026-01</code>) + Mobile (<code>9850112233</code>)<br>
-            • <strong>Faculty:</strong> <code>faculty.cs@bgc.edu.in</code> + <code>Faculty@BGC2026</code><br>
-            • <strong>Admin:</strong> <code>admin@bgc.edu.in</code> + <code>Admin@BGC2026</code>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="fillUnifiedDemo('student')">Demo Student</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="fillUnifiedDemo('faculty')">Demo Faculty</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="fillUnifiedDemo('admin')">Demo Admin</button>
-          </div>
-          <form class="form-grid" onsubmit="submitUnifiedLogin(event)">
-            <input id="unified-id" required placeholder="Email (Staff/Admin) OR Roll ID (Student) *" />
-            <input id="unified-secret" type="password" required placeholder="Password (Staff/Admin) OR Mobile (Student) *" />
-            <button type="submit" class="btn btn-purple">Login to My Dashboard</button>
-          </form>
-          <div style="margin-top:12px;text-align:right;">
-            <button type="button" onclick="showOtpView()" style="background:none;border:none;color:#4B2882;font-weight:700;cursor:pointer;">Staff Forgot Password? Real-Time OTP Reset →</button>
-          </div>
-        </div>
-
-        <div id="auth-otp-view" style="display:none;">
-          <div id="otp-status-box" class="alert-banner" style="display:none;"></div>
-          <form class="form-grid" onsubmit="requestRealOtp(event)">
-            <input id="otp-email" type="email" required placeholder="Registered Email (faculty.cs@bgc.edu.in)" />
-            <input id="otp-phone" required placeholder="Registered Mobile (9823010002)" />
-            <button type="submit" class="btn btn-gold">Send 6-Digit Real-Time OTP</button>
-          </form>
-          <form id="otp-step2-form" class="form-grid" style="display:none;margin-top:12px;" onsubmit="verifyRealOtpReset(event)">
-            <input id="otp-code-input" maxlength="6" required placeholder="Enter 6-Digit OTP" />
-            <input id="otp-new-pass" type="password" minlength="6" required placeholder="New Password (min 6 chars)" />
-            <button type="submit" class="btn btn-purple">Verify OTP &amp; Save Encrypted Password</button>
-          </form>
-        </div>
-      </div>
-    </div>
-  </div>
+  <footer class="site-footer">
+    PDEA's Baburaoji Gholap College, New Sangvi, Pune - 411027 • pdeabgcollege.edu.in
+  </footer>
 
   <script src="/js/app.js"></script>
 </body>
