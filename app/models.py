@@ -188,3 +188,14 @@ class AssignmentItem(Base):
     due_date = Column(String(50), nullable=False)
     description = Column(Text, default="")
     created_by = Column(String(120), default="Faculty")
+
+class AcademicClass(Base):
+    __tablename__ = "academic_classes"
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(80), unique=True, index=True, nullable=False)  # e.g., "1st Std", "10th Std", "FY"
+    sort_order = Column(Integer, default=100)
+    department = Column(String(100), default="General")
+    created_by = Column(String(120), default="Admin")
+    
