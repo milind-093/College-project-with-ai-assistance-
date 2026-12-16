@@ -223,3 +223,16 @@ class PasswordResetOtp(Base):
     expires_at = Column(DateTime, nullable=False)
     used = Column(Boolean, default=False)
     created_at = Column(String(60), default=now_ist_str)
+
+
+class OtpRequest(Base):
+    __tablename__ = "otp_requests"
+    __table_args__ = {"extend_existing": True}
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(150), index=True, nullable=False)
+    phone = Column(String(20), nullable=False)
+    otp_code = Column(String(10), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used = Column(Boolean, default=False)
+    created_at = Column(String(60), default=now_ist_str)
