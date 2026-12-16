@@ -1,267 +1,111 @@
-// Production Frontend Controller (v9.2) - End-to-End Visitor, Student, Faculty & Admin Portal
-let heroSlides = [
-  {
-    tag: "DBT Star College & SPPU NEP 2020 Campus",
-    title: "The Science and Soul of Higher Learning",
-    desc: "Empowering students in New Sangvi, Pune with DBT Star science labs, SPPU NEP 2020 programs, digital admissions, and 24/7 AI campus assistance.",
-    ctaText: "APPLY FOR 2026-27 ADMISSIONS >",
-    ctaHref: "#calendar-admission-section",
-    bg: "url('https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1600&q=80')"
-  },
-  {
-    tag: "24/7 Parent & Student Campus Helpdesk",
-    title: "Multilingual Guidance in English, हिंदी & मराठी",
-    desc: "Instant verified answers on SPPU NEP 2020 admissions, MahaDBT scholarships, and campus updates.",
-    ctaText: "EXPLORE CAMPUS EVENTS >",
-    ctaHref: "#events-gallery-section",
-    bg: "url('https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=1600&q=80')"
-  }
-];
-let currentSlideIdx = 0;
-let heroAutoRotateTimer = null;
+let authToken = localStorage.getItem("bgc_token") || "";
+let currentUser = JSON.parse(localStorage.getItem("bgc_user") || "null");
 let currentStudent = JSON.parse(localStorage.getItem("bgc_student") || "null");
-let authToken = localStorage.getItem("bgc_staff_token") || "";
-let currentStaff = JSON.parse(localStorage.getItem("bgc_staff_user") || "null");
-let activeLectureId = null;
-let chatHistory = [];
-let deferredPwaPrompt = null;
-let studentLecturesCache = [];
-let studentSelectedStd = "MY_CLASS";
 let activeNoticeCategory = "ALL";
+let studentLectureScope = "std";
+let cachedStudentAcademics = null;
+let cachedStudentLectures = [];
+let academicClassesCache = [];
+let facultyCategoriesCache = [];
 
-function syncStandaloneAppMode() {
-  const isStandalone =
-    window.matchMedia("(display-mode: standalone)").matches ||
-    window.matchMedia("(display-mode: fullscreen)").matches ||
-    window.navigator.standalone === true;
-  document.body.classList.toggle("pwa-standalone", Boolean(isStandalone));
+function openLoginModal() {
+  document.getElementById("login-modal")?.classList.remove("hidden");
+  showLoginBox();
 }
 
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  deferredPwaPrompt = e;
-  const btn = document.getElementById("pwa-install-btn");
-  if (btn) btn.style.display = "inline-flex";
-});
-
-async function triggerPwaInstall() {
-  if (!deferredPwaPrompt) {
-    alert("App install karne ke liye browser ke menu (⋮ ya Share) se 'Install app' ya 'Add to Home Screen' chunein.");
-    return;
-  }
-  deferredPwaPrompt.prompt();
-  await deferredPwaPrompt.userChoice;
-  deferredPwaPrompt = null;
-  const btn = document.getElementById("pwa-install-btn");
-  if (btn) btn.style.display = "none";
+function closeLoginModal() {
+  document.getElementById("login-modal")?.classList.add("hidden");
 }
 
-window.addEventListener("appinstalled", () => {
-  const btn = document.getElementById("pwa-install-btn");
-  if (btn) btn.style.display = "none";
-  syncStandaloneAppMode();
-});
-
-const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
-let lastActivityTime = Number(localStorage.getItem("bgc_last_activity") || Date.now());
-
-function recordUserActivity() {
-  if (!authToken && !currentStudent) return;
-  lastActivityTime = Date.now();
-  localStorage.setItem("bgc_last_activity", String(lastActivityTime));
+function showLoginBox() {
+  document.getElementById("login-form-box")?.classList.remove("hidden");
+  document.getElementById("forgot-password-box")?.classList.add("hidden");
 }
 
-["click", "mousemove", "keydown", "scroll", "touchstart"].forEach((evt) => {
-  window.addEventListener(evt, recordUserActivity, { passive: true });
-});
-
-function decodeTokenExpiry(token) {
-  try {
-    const payloadB64 = token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(atob(payloadB64));
-    return (payload.exp || 0) * 1000;
-  } catch (e) {
-    return 0;
-  }
+function showForgotPasswordBox() {
+  document.getElementById("login-form-box")?.classList.add("hidden");
+  document.getElementById("forgot-password-box")?.classList.remove("hidden");
 }
 
-function showPublicHome() {
-  document.getElementById("public-home-view").style.display = "block";
-  document.getElementById("role-portal-view").style.display = "none";
+function toggleChatDrawer(open) {
+  const drawer = document.getElementById("bg-ai-drawer");
+  if (!drawer) return;
+  if (typeof open === "boolean") drawer.classList.toggle("hidden", !open);
+  else drawer.classList.toggle("hidden");
 }
 
-function switchToPublicHome(e) {
-  if (e) e.preventDefault();
-  showPublicHome();
-  window.scrollTo({ top: 0, behavior: "smooth" });
-}
-
-async function openActiveRoleDashboard() {
-  const homeEl = document.getElementById("public-home-view");
-  const roleEl = document.getElementById("role-portal-view");
-  const stuPanel = document.getElementById("student-dashboard-panel");
-  const facPanel = document.getElementById("faculty-dashboard-panel");
-  const admPanel = document.getElementById("admin-dashboard-panel");
-
-  if (!currentStudent && !(authToken && currentStaff)) {
-    showPublicHome();
-    return;
-  }
-
-  homeEl.style.display = "none";
-  roleEl.style.display = "block";
-  stuPanel.style.display = "none";
-  facPanel.style.display = "none";
-  admPanel.style.display = "none";
-
-  if (currentStudent) {
-    document.getElementById("portal-role-kicker").textContent = `STUDENT PORTAL • ${currentStudent.department.toUpperCase()}`;
-    document.getElementById("portal-role-heading").textContent = `${currentStudent.name} (${currentStudent.roll_id})`;
-    stuPanel.style.display = "block";
-    await loadStudentDashboard();
-  } else if (currentStaff.role === "faculty") {
-    document.getElementById("portal-role-kicker").textContent = `FACULTY WORKSPACE • ${currentStaff.department.toUpperCase()}`;
-    document.getElementById("portal-role-heading").textContent = `${currentStaff.full_name} — Faculty Dashboard`;
-    facPanel.style.display = "block";
-    await refreshFacultyWorkspace();
-  } else {
-    document.getElementById("portal-role-kicker").textContent = "CENTRAL OFFICE ADMINISTRATION";
-    document.getElementById("portal-role-heading").textContent = `${currentStaff.full_name} — Admin Dashboard`;
-    admPanel.style.display = "block";
-    await refreshAdminWorkspace();
-  }
-
-  window.scrollTo({ top: 0, behavior: "smooth" });
-}
-
-function renderActiveUserBanner() {
-  const pill = document.getElementById("active-user-pill");
-  const label = document.getElementById("active-user-label");
-  const loginBtn = document.getElementById("main-login-btn");
-  if (!pill || !label) return;
-
-  const isLoggedIn = Boolean((authToken && currentStaff) || currentStudent);
-  if (!isLoggedIn) {
-    pill.style.display = "none";
-    if (loginBtn) loginBtn.style.display = "inline-flex";
-    return;
-  }
-
-  const savedLastActive = Number(localStorage.getItem("bgc_last_activity") || lastActivityTime);
-  if (Date.now() - savedLastActive > IDLE_TIMEOUT_MS) {
-    logoutActiveSession("15 minute tak koi activity na hone ke karan aapko security ke liye logout kar diya gaya hai.");
-    return;
-  }
-
-  if (authToken && currentStaff) {
-    const expMs = decodeTokenExpiry(authToken);
-    if (expMs && Date.now() > expMs) {
-      logoutActiveSession("Aapka login session expire ho gaya hai. Kripya dobara login karein.");
-      return;
-    }
-    pill.style.display = "inline-flex";
-    if (loginBtn) loginBtn.style.display = "none";
-    label.textContent = `👤 ${currentStaff.full_name} (${currentStaff.role.toUpperCase()})`;
+function renderHeaderControls() {
+  const box = document.getElementById("header-auth-controls");
+  if (!box) return;
+  if (currentUser) {
+    box.innerHTML = `
+      <span class="session-badge">${currentUser.full_name} (${currentUser.role.toUpperCase()})</span>
+      <button type="button" class="btn btn-gold btn-sm" onclick="openActiveWorkspace()">Dashboard</button>
+      <button type="button" class="btn btn-outline-light btn-sm" onclick="logoutSession()">Logout</button>
+    `;
   } else if (currentStudent) {
-    pill.style.display = "inline-flex";
-    if (loginBtn) loginBtn.style.display = "none";
-    label.textContent = `🎓 ${currentStudent.name} (${currentStudent.roll_id})`;
+    box.innerHTML = `
+      <span class="session-badge">${currentStudent.name} (${currentStudent.roll_id})</span>
+      <button type="button" class="btn btn-gold btn-sm" onclick="openActiveWorkspace()">Dashboard</button>
+      <button type="button" class="btn btn-outline-light btn-sm" onclick="logoutSession()">Logout</button>
+    `;
+  } else {
+    box.innerHTML = `
+      <button type="button" class="btn btn-gold btn-sm" onclick="openLoginModal()">LOGIN</button>
+      <button type="button" class="btn btn-outline-light btn-sm" onclick="toggleChatDrawer(true)">ASK BG-AI</button>
+    `;
   }
 }
 
-function logoutActiveSession(reasonMsg = "") {
+function hideAllWorkspaces() {
+  document.getElementById("public-home-view")?.classList.add("hidden");
+  document.getElementById("student-dashboard-panel")?.classList.add("hidden");
+  document.getElementById("faculty-dashboard-panel")?.classList.add("hidden");
+  document.getElementById("admin-dashboard-panel")?.classList.add("hidden");
+}
+
+function backToHome() {
+  hideAllWorkspaces();
+  document.getElementById("public-home-view")?.classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function logoutSession() {
   authToken = "";
-  currentStaff = null;
+  currentUser = null;
   currentStudent = null;
-  localStorage.removeItem("bgc_staff_token");
-  localStorage.removeItem("bgc_staff_user");
+  localStorage.removeItem("bgc_token");
+  localStorage.removeItem("bgc_user");
   localStorage.removeItem("bgc_student");
-  localStorage.removeItem("bgc_last_activity");
-  renderActiveUserBanner();
-  showPublicHome();
-  if (reasonMsg) alert(reasonMsg);
+  renderHeaderControls();
+  backToHome();
 }
 
-setInterval(renderActiveUserBanner, 15000);
-
-function startIstClock() {
-  const el = document.getElementById("live-ist-clock");
-  const tick = () => {
-    el.textContent = new Date().toLocaleString("en-IN", {
-      timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short", year: "numeric",
-      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true
-    }) + " IST";
-  };
-  tick();
-  setInterval(tick, 1000);
-}
-
-function renderHeroDots() {
-  const dotsEl = document.getElementById("hero-dots");
-  if (!dotsEl) return;
-  dotsEl.innerHTML = heroSlides.map((_, i) => `
-    <button type="button" class="hero-dot ${i === currentSlideIdx ? "active" : ""}" aria-label="Slide ${i + 1}" onclick="goToHeroSlide(${i})"></button>
-  `).join("");
-}
-
-function applyHeroSlide(idx) {
-  currentSlideIdx = (idx + heroSlides.length) % heroSlides.length;
-  const s = heroSlides[currentSlideIdx];
-  if (!s) return;
-  document.getElementById("hero-tag").textContent = s.tag;
-  document.getElementById("hero-title").textContent = s.title;
-  document.getElementById("hero-desc").textContent = s.desc;
-  const cta = document.getElementById("hero-cta");
-  cta.textContent = s.ctaText;
-  cta.href = s.ctaHref;
-  document.getElementById("hero-bg").style.backgroundImage = s.bg;
-  renderHeroDots();
-}
-
-function goToHeroSlide(idx) {
-  applyHeroSlide(idx);
-  startHeroAutoRotate(4500);
-}
-
-function startHeroAutoRotate(intervalMs = 4500) {
-  if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
-  heroAutoRotateTimer = setInterval(() => {
-    if (heroSlides.length > 1) {
-      applyHeroSlide(currentSlideIdx + 1);
+async function openActiveWorkspace() {
+  hideAllWorkspaces();
+  await Promise.all([loadAcademicClasses(), loadFacultyCategories()]);
+  if (currentUser) {
+    if (currentUser.role === "admin") {
+      document.getElementById("admin-dashboard-panel")?.classList.remove("hidden");
+      await refreshAdminWorkspace();
+    } else {
+      document.getElementById("faculty-dashboard-panel")?.classList.remove("hidden");
+      await refreshFacultyWorkspace();
     }
-  }, intervalMs);
-}
-
-function openUnifiedLoginModal() {
-  if ((authToken && currentStaff) || currentStudent) {
-    openActiveRoleDashboard();
     return;
   }
-  document.getElementById("auth-login-view").style.display = "block";
-  document.getElementById("auth-otp-view").style.display = "none";
-  document.getElementById("auth-modal").classList.add("open");
-}
-
-function fillUnifiedDemo(type) {
-  const idEl = document.getElementById("unified-id");
-  const secEl = document.getElementById("unified-secret");
-  if (type === "student") {
-    idEl.value = "BGC-BCS-SY-2026-01";
-    secEl.value = "9850112233";
-  } else if (type === "admin") {
-    idEl.value = "admin@bgc.edu.in";
-    secEl.value = "Admin@BGC2026";
-  } else {
-    idEl.value = "faculty.cs@bgc.edu.in";
-    secEl.value = "Faculty@BGC2026";
+  if (currentStudent) {
+    document.getElementById("student-dashboard-panel")?.classList.remove("hidden");
+    await refreshStudentWorkspace();
+    return;
   }
+  backToHome();
 }
 
 async function submitUnifiedLogin(e) {
   e.preventDefault();
-  const identifier = document.getElementById("unified-id").value.trim();
-  const secret = document.getElementById("unified-secret").value.trim();
-
+  const identifier = document.getElementById("login-identifier").value.trim();
+  const secret = document.getElementById("login-secret").value.trim();
   const res = await fetch("/api/unified-login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -269,446 +113,30 @@ async function submitUnifiedLogin(e) {
   });
   const data = await res.json();
   if (!res.ok) {
-    alert(data.detail || "Invalid credentials");
+    alert(data.detail || "Login failed");
     return;
   }
-
-  closeModal("auth-modal");
-  recordUserActivity();
-
-  if (data.account_type === "student") {
-    currentStudent = data.student;
-    localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
-  } else {
+  closeLoginModal();
+  if (data.account_type === "staff") {
     authToken = data.access_token;
-    currentStaff = data.user;
-    localStorage.setItem("bgc_staff_token", authToken);
-    localStorage.setItem("bgc_staff_user", JSON.stringify(currentStaff));
+    currentUser = data.user;
+    currentStudent = null;
+    localStorage.setItem("bgc_token", authToken);
+    localStorage.setItem("bgc_user", JSON.stringify(currentUser));
+    localStorage.removeItem("bgc_student");
+  } else {
+    currentStudent = data.student;
+    currentUser = null;
+    authToken = "";
+    localStorage.setItem("bgc_student", JSON.stringify(currentStudent));
+    localStorage.removeItem("bgc_user");
+    localStorage.removeItem("bgc_token");
   }
-
-  renderActiveUserBanner();
-  await openActiveRoleDashboard();
+  renderHeaderControls();
+  await openActiveWorkspace();
 }
 
-// ==================== STUDENT DASHBOARD ====================
-async function loadStudentDashboard() {
-  if (!currentStudent) return;
-  const yearCode = (currentStudent.roll_id || "").split("-")[2] || currentStudent.class_year || "";
-
-  document.getElementById("student-id-card").innerHTML = `
-    <div>
-      <div style="font-size:11px;letter-spacing:0.08em;color:#FDE68A;font-weight:800;">PDEA'S BABURAOJI GHOLAP COLLEGE • DIGITAL STUDENT PASS</div>
-      <h3 style="margin:4px 0;font-size:20px;">${currentStudent.name}</h3>
-      <div style="font-size:13px;opacity:0.95;">Roll ID: <code>${currentStudent.roll_id}</code> • Dept: <strong>${currentStudent.department}</strong> • Class: <strong>${currentStudent.program}</strong></div>
-    </div>
-    <span style="background:rgba(253,230,138,0.18);border:1px solid #FDE68A;color:#FDE68A;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;">Std: ${yearCode || "Active"}</span>
-  `;
-
-  const lecRes = await fetch(`/api/lectures?department=${encodeURIComponent(currentStudent.department)}`);
-  studentLecturesCache = await lecRes.json();
-  studentSelectedStd = "MY_CLASS";
-  renderStudentLecturesAndCalls();
-
-  const acadRes = await fetch(`/api/student/academics?roll_id=${encodeURIComponent(currentStudent.roll_id)}`);
-  if (acadRes.ok) {
-    const acad = await acadRes.json();
-    document.getElementById("stu-att-pct").textContent = `${acad.attendance.percentage}%`;
-    document.getElementById("stu-att-ratio").textContent = `${acad.attendance.present}/${acad.attendance.total}`;
-    document.getElementById("stu-assign-cnt").textContent = acad.assignments.length;
-
-    if (acad.marks.length) {
-      const avg = (acad.marks.reduce((acc, m) => acc + (m.marks_obtained / (m.max_marks || 1)) * 100, 0) / acad.marks.length).toFixed(1);
-      document.getElementById("stu-marks-avg").textContent = `${avg}%`;
-      document.getElementById("student-marks-list").innerHTML = acad.marks.map(m => `
-        <div class="list-item">
-          <strong>${m.subject}</strong> (${m.exam_type})<br>
-          <span style="font-size:13px;color:#065F46;font-weight:700;">Score: ${m.marks_obtained} / ${m.max_marks}</span>
-        </div>
-      `).join("");
-    } else {
-      document.getElementById("stu-marks-avg").textContent = "N/A";
-      document.getElementById("student-marks-list").innerHTML = `<p style="font-size:13px;color:#64748B;">Marks abhi publish nahi hue hain.</p>`;
-    }
-
-    document.getElementById("student-attendance-list").innerHTML = acad.attendance.records.map(a => `
-      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
-        <div><strong>${a.subject}</strong><br><span style="font-size:12px;color:#475569;">${a.date} • ${a.course_class}</span></div>
-        <span style="font-size:12px;font-weight:800;color:${a.status === "Present" ? "#059669" : "#DC2626"};">${a.status}</span>
-      </div>
-    `).join("") || `<p style="font-size:13px;color:#64748B;">Attendance records available nahi hain.</p>`;
-
-    document.getElementById("student-assignments-list").innerHTML = acad.assignments.map(w => `
-      <div class="list-item">
-        <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${w.subject} • Due: ${w.due_date}</div>
-        <h4>${w.title}</h4>
-        <p style="font-size:13px;color:#475569;margin:0;">${w.description || ""}</p>
-      </div>
-    `).join("") || `<p style="font-size:13px;color:#64748B;">Koi pending assignment nahi hai.</p>`;
-  }
-
-  const matRes = await fetch(`/api/materials?department=${encodeURIComponent(currentStudent.department)}`);
-  const materials = await matRes.json();
-  document.getElementById("student-materials-list").innerHTML = materials.map(m => `
-    <div class="list-item">
-      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${m.department} • ${m.course_year}</div>
-      <h4>${m.title}</h4>
-      <p style="font-size:13px;color:#475569;margin:4px 0 8px;">${m.notes_summary || ""}</p>
-      ${m.resource_link ? `<a href="${m.resource_link}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">📥 Open / Download Notes</a>` : ""}
-    </div>
-  `).join("") || `<p style="font-size:13px;color:#64748B;">Abhi study notes available nahi hain.</p>`;
-}
-
-function setStudentStdFilter(val) {
-  studentSelectedStd = val;
-  renderStudentLecturesAndCalls();
-}
-
-function renderStudentLecturesAndCalls() {
-  if (!currentStudent) return;
-  const yearCode = ((currentStudent.roll_id || "").split("-")[2] || currentStudent.class_year || "").toUpperCase();
-  const myClassLectures = yearCode
-    ? studentLecturesCache.filter(l => (l.course_class || "").toUpperCase().includes(yearCode))
-    : studentLecturesCache;
-  const effectiveMyList = myClassLectures.length ? myClassLectures : studentLecturesCache;
-
-  document.getElementById("student-std-filter-bar").innerHTML = `
-    <button type="button" class="btn btn-sm ${studentSelectedStd === "MY_CLASS" ? "btn-purple" : "btn-outline"}" onclick="setStudentStdFilter('MY_CLASS')">
-      My Std (${yearCode || currentStudent.department}) (${effectiveMyList.length})
-    </button>
-    <button type="button" class="btn btn-sm ${studentSelectedStd === "ALL_DEPT" ? "btn-purple" : "btn-outline"}" onclick="setStudentStdFilter('ALL_DEPT')">
-      All ${currentStudent.department} (${studentLecturesCache.length})
-    </button>
-  `;
-
-  const activeList = studentSelectedStd === "ALL_DEPT" ? studentLecturesCache : effectiveMyList;
-  document.getElementById("stu-meet-cnt").textContent = activeList.length;
-
-  document.getElementById("student-timetable-box").innerHTML = `
-    <table style="width:100%;border-collapse:collapse;font-size:13.5px;text-align:left;">
-      <thead>
-        <tr style="background:#F4F0FA;color:#4B2882;border-bottom:1px solid #E2E8F0;">
-          <th style="padding:12px 14px;">Class / Std</th>
-          <th style="padding:12px 14px;">Subject</th>
-          <th style="padding:12px 14px;">Faculty</th>
-          <th style="padding:12px 14px;">Time Slot</th>
-          <th style="padding:12px 14px;">Live Call</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${activeList.map(l => `
-          <tr style="border-bottom:1px solid #E2E8F0;">
-            <td style="padding:12px 14px;font-weight:700;">${l.course_class}</td>
-            <td style="padding:12px 14px;font-weight:600;">${l.subject}</td>
-            <td style="padding:12px 14px;color:#475569;">${l.teacher_name}</td>
-            <td style="padding:12px 14px;font-weight:600;">🕒 ${l.time_slot}</td>
-            <td style="padding:12px 14px;"><a href="${l.meeting_link}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📹 Join Call</a></td>
-          </tr>
-        `).join("") || `<tr><td colspan="5" style="padding:16px;color:#64748B;">Koi lecture scheduled nahi hai.</td></tr>`}
-      </tbody>
-    </table>
-  `;
-
-  document.getElementById("student-call-cards").innerHTML = activeList.map(l => `
-    <div class="card">
-      <div>
-        <span style="font-size:11px;font-weight:800;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${l.course_class}</span>
-        <h3 style="font-size:17px;margin:10px 0 6px;">${l.subject}</h3>
-        <p style="font-size:13px;color:#475569;"><strong>Faculty:</strong> ${l.teacher_name}<br><strong>Room:</strong> ${l.room_no}<br><strong>Schedule:</strong> ${l.time_slot}</p>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;">
-        <a href="${l.meeting_link}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📹 Google Meet</a>
-        <button class="btn btn-outline btn-sm" onclick="openDoubtModal(${l.id})">💬 Doubt Room (${l.doubt_count})</button>
-      </div>
-    </div>
-  `).join("");
-}
-
-async function openDoubtModal(lectureId) {
-  activeLectureId = lectureId;
-  document.getElementById("doubt-modal").classList.add("open");
-  if (currentStudent) {
-    document.getElementById("dbt-student").value = currentStudent.name;
-    document.getElementById("dbt-class").value = currentStudent.program;
-  }
-  await refreshDoubts();
-}
-
-async function refreshDoubts() {
-  const rollQ = currentStudent ? `?student_roll=${encodeURIComponent(currentStudent.roll_id)}` : "";
-  const res = await fetch(`/api/lectures/${activeLectureId}/doubts${rollQ}`);
-  const data = await res.json();
-  document.getElementById("doubt-modal-title").textContent = `${data.lecture.subject} — Private Doubt Room`;
-  document.getElementById("doubt-thread-list").innerHTML = data.doubts.length
-    ? data.doubts.map(d => `
-        <div class="list-item">
-          <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${d.topic_name} • ${d.student_name}</div>
-          <p style="font-weight:600;margin:4px 0;">Q: ${d.question}</p>
-          ${d.teacher_reply ? `<div class="alert-banner alert-success" style="margin-top:6px;margin-bottom:0;"><strong>✓ ${d.replied_by}:</strong> ${d.teacher_reply}</div>` : `<span style="font-size:11px;color:#D97706;font-weight:700;">⏳ Awaiting faculty reply</span>`}
-        </div>`).join("")
-    : `<p style="font-size:13px;color:#64748B;">No private doubts yet. Ask your topic question below.</p>`;
-}
-
-async function postStudentDoubt(e) {
-  e.preventDefault();
-  if (!currentStudent) return;
-  const res = await fetch(`/api/lectures/${activeLectureId}/doubts`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      student_roll: currentStudent.roll_id,
-      student_name: currentStudent.name,
-      student_class: currentStudent.program,
-      topic_name: document.getElementById("dbt-topic").value.trim(),
-      question: document.getElementById("dbt-question").value.trim()
-    })
-  });
-  if (res.ok) {
-    document.getElementById("dbt-topic").value = "";
-    document.getElementById("dbt-question").value = "";
-    await refreshDoubts();
-    await loadStudentDashboard();
-  }
-}
-
-// ==================== PUBLIC HOME LOADERS & DOWNLOADS ====================
-async function downloadEventPhoto(url, filename) {
-  try {
-    const res = await fetch(url);
-    const blob = await res.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = filename || "bgc-event-photo.jpg";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
-  } catch (e) {
-    window.open(url, "_blank");
-  }
-}
-
-function downloadCircularLetter(title, category, dateStr, description) {
-  const safeName = (title || "circular-letter")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "") + ".txt";
-
-  const content = [
-    "PDEA's Baburaoji Gholap College, New Sangvi, Pune - 411027",
-    "Affiliated to Savitribai Phule Pune University (SPPU)",
-    "==========================================================",
-    `Category : ${category}`,
-    `Date     : ${dateStr}`,
-    `Subject  : ${title}`,
-    "==========================================================",
-    "",
-    description || ""
-  ].join("\n");
-
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = safeName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-async function loadEventsGallery() {
-  const res = await fetch("/api/events");
-  const events = await res.json();
-  document.getElementById("events-gallery-grid").innerHTML = events.map((ev, idx) => {
-    const cleanSlug = (ev.title || `event-${idx + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    const safeUrl = (ev.image_url || "").replace(/'/g, "\\'");
-    return `
-      <div class="event-card">
-        <img src="${ev.image_url}" alt="${ev.title}" onerror="this.src='https://placehold.co/800x450/4B2882/FDE68A?text=BGC+Sangvi+Campus+Event';" />
-        <div style="padding:18px;">
-          <span style="font-size:11px;font-weight:700;color:#4B2882;background:#F4F0FA;padding:4px 9px;border-radius:6px;">${ev.tag}</span>
-          <h4 style="font-size:16px;margin:8px 0 4px;">${ev.title}</h4>
-          <p style="font-size:13px;color:#475569;">${ev.description}</p>
-          <div style="margin-top:12px;">
-            <button type="button" class="btn btn-outline btn-sm" onclick="downloadEventPhoto('${safeUrl}', '${cleanSlug}.jpg')">⬇ Download Photo</button>
-          </div>
-        </div>
-      </div>`;
-  }).join("");
-
-  events.filter(e => e.featured_in_hero).forEach(ev => {
-    if (!heroSlides.some(h => h.title === ev.title)) {
-      heroSlides.push({
-        tag: ev.tag, title: ev.title, desc: ev.description,
-        ctaText: "VIEW CAMPUS EVENTS >", ctaHref: "#events-gallery-section", bg: `url('${ev.image_url}')`
-      });
-    }
-  });
-  applyHeroSlide(currentSlideIdx);
-}
-
-async function loadCalendar() {
-  const res = await fetch("/api/calendar");
-  const items = await res.json();
-  document.getElementById("calendar-list").innerHTML = items.map(e => `
-    <div class="list-item">
-      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">📅 ${e.event_date} • ${e.event_type}</div>
-      <h4>${e.title}</h4>
-      <p style="font-size:13px;color:#475569;">${e.details}</p>
-    </div>`).join("");
-}
-
-function filterNotices(cat) {
-  activeNoticeCategory = cat;
-  loadNotices();
-}
-
-async function loadNotices() {
-  const q = activeNoticeCategory && activeNoticeCategory !== "ALL"
-    ? `?category=${encodeURIComponent(activeNoticeCategory)}`
-    : "";
-  const res = await fetch(`/api/notices${q}`);
-  const items = await res.json();
-  document.getElementById("notices-list").innerHTML = items.map(n => {
-    const encTitle = encodeURIComponent(n.title || "Circular");
-    const encCat = encodeURIComponent(n.category || "Notice");
-    const encDate = encodeURIComponent(n.created_at || "");
-    const encDesc = encodeURIComponent(n.description || "");
-    const fileBtn = n.file_url
-      ? `<a href="${n.file_url}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📄 Open Circular File</a>`
-      : "";
-
-    return `
-      <div class="list-item">
-        <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${n.category} • ${n.created_at}</div>
-        <h4>${n.title}</h4>
-        <p style="font-size:13px;color:#475569;">${n.description}</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="downloadCircularLetter(decodeURIComponent('${encTitle}'), decodeURIComponent('${encCat}'), decodeURIComponent('${encDate}'), decodeURIComponent('${encDesc}'))">⬇ Download Circular</button>
-          ${fileBtn}
-        </div>
-      </div>`;
-  }).join("") || `<p style="font-size:13px;color:#64748B;">Is category mein koi circular nahi hai.</p>`;
-}
-
-function renderAdmissionProgressHtml(record) {
-  const st = record.status || "Pending Review";
-  const s1 = "done";
-  const s2 = (st === "Docs Verified" || st === "Admitted") ? "done" : "active";
-  const s3 = st === "Admitted" ? "done" : "";
-  const rollText = record.roll_number ? ` • <strong>Roll No:</strong> <code>${record.roll_number}</code>` : "";
-  const remarkText = record.admin_remark ? `<div style="margin-top:4px;font-size:12px;"><strong>Remark:</strong> ${record.admin_remark}</div>` : "";
-
-  return `
-    <div class="alert-banner alert-info" style="margin-bottom:0;display:block;">
-      <div><strong>${record.full_name}</strong> (${record.program} • ${record.class_year}) • <strong>Ref:</strong> <code>${record.ref_id}</code>${rollText}</div>
-      <div style="margin-top:4px;font-size:12px;">Current Stage: <strong>${st}</strong></div>
-      ${remarkText}
-      <div class="progress-steps">
-        <div class="step-pill ${s1}">1. Form Submitted ✓</div>
-        <div class="step-pill ${s2}">2. Docs Verification</div>
-        <div class="step-pill ${s3}">3. Admitted &amp; Roll No.</div>
-      </div>
-    </div>`;
-}
-
-async function submitAdmission(e) {
-  e.preventDefault();
-  const [program, department, dept_code] = document.getElementById("adm-program").value.split("|");
-  const full_name = document.getElementById("adm-name").value.trim();
-  const class_year = document.getElementById("adm-year").value;
-  const res = await fetch("/api/inquiries", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      full_name,
-      phone: document.getElementById("adm-phone").value.trim(),
-      department,
-      dept_code,
-      class_year,
-      program,
-      previous_percentage: document.getElementById("adm-score").value.trim(),
-      message: document.getElementById("adm-note").value.trim()
-    })
-  });
-  const data = await res.json();
-  const box = document.getElementById("adm-confirmation");
-  box.style.display = "block";
-  box.innerHTML = renderAdmissionProgressHtml({
-    ref_id: data.application_ref,
-    full_name,
-    program,
-    class_year,
-    status: "Pending Review",
-    roll_number: null
-  });
-  document.getElementById("track-query-input").value = data.application_ref;
-  e.target.reset();
-}
-
-async function trackAdmission() {
-  const q = document.getElementById("track-query-input").value.trim();
-  if (!q) return;
-  const box = document.getElementById("track-result-box");
-  const res = await fetch(`/api/admissions/track?q=${encodeURIComponent(q)}`);
-  const data = await res.json();
-  box.style.display = "block";
-  if (!res.ok) {
-    box.innerHTML = `<div class="alert-banner alert-err" style="margin:0;">${data.detail}</div>`;
-    return;
-  }
-  box.innerHTML = renderAdmissionProgressHtml(data);
-}
-
-function toggleAiChat(force) {
-  const popup = document.getElementById("ai-chat-popup");
-  const launcher = document.querySelector(".sticky-ai-launcher");
-  const isOpen = typeof force === "boolean" ? force : !popup.classList.contains("open");
-  popup.classList.toggle("open", isOpen);
-  if (launcher) launcher.style.display = isOpen ? "none" : "inline-flex";
-  if (isOpen) {
-    setTimeout(() => {
-      const inp = document.getElementById("ai-input");
-      if (inp) inp.focus();
-    }, 80);
-  }
-}
-
-function sendAiPrompt(text) {
-  toggleAiChat(true);
-  document.getElementById("ai-input").value = text;
-  handleAiSubmit(new Event("submit"));
-}
-
-async function handleAiSubmit(e) {
-  e.preventDefault();
-  const inp = document.getElementById("ai-input");
-  const msg = inp.value.trim();
-  if (!msg) return;
-  inp.value = "";
-
-  const box = document.getElementById("ai-messages");
-  box.innerHTML += `<div class="msg-bubble msg-user">${msg}</div>`;
-  chatHistory.push({ role: "user", content: msg });
-
-  const res = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message: msg, history: chatHistory })
-  });
-  const data = await res.json();
-  box.innerHTML += `<div class="msg-bubble msg-bot">${data.reply.replace(/\n/g, "<br>")}</div>`;
-  box.scrollTop = box.scrollHeight;
-  chatHistory.push({ role: "assistant", content: data.reply });
-}
-
-function showOtpView() {
-  document.getElementById("auth-login-view").style.display = "none";
-  document.getElementById("auth-otp-view").style.display = "block";
-}
-
-async function requestRealOtp(e) {
+async function requestStaffOtp(e) {
   e.preventDefault();
   const email = document.getElementById("otp-email").value.trim();
   const phone = document.getElementById("otp-phone").value.trim();
@@ -718,21 +146,16 @@ async function requestRealOtp(e) {
     body: JSON.stringify({ email, phone })
   });
   const data = await res.json();
-  const statusBox = document.getElementById("otp-status-box");
-  statusBox.style.display = "block";
+  const msg = document.getElementById("otp-status-msg");
   if (!res.ok) {
-    statusBox.className = "alert-banner alert-err";
-    statusBox.textContent = data.detail;
+    msg.textContent = data.detail || "OTP request failed";
     return;
   }
-  statusBox.className = "alert-banner alert-success";
-  statusBox.innerHTML = data.demo_otp
-    ? `${data.message}<br><strong>Demo Mode OTP:</strong> <code>${data.demo_otp}</code>`
-    : `${data.message} (${data.channel})`;
-  document.getElementById("otp-step2-form").style.display = "grid";
+  document.getElementById("verify-otp-form")?.classList.remove("hidden");
+  msg.textContent = data.message || (data.otp_demo ? `OTP: ${data.otp_demo}` : "OTP sent");
 }
 
-async function verifyRealOtpReset(e) {
+async function verifyOtpAndReset(e) {
   e.preventDefault();
   const res = await fetch("/api/auth/forgot-password/verify-reset", {
     method: "POST",
@@ -740,104 +163,452 @@ async function verifyRealOtpReset(e) {
     body: JSON.stringify({
       email: document.getElementById("otp-email").value.trim(),
       phone: document.getElementById("otp-phone").value.trim(),
-      otp: document.getElementById("otp-code-input").value.trim(),
-      new_password: document.getElementById("otp-new-pass").value
+      otp: document.getElementById("otp-code").value.trim(),
+      new_password: document.getElementById("otp-new-pass").value.trim()
+    })
+  });
+  const data = await res.json();
+  const msg = document.getElementById("otp-status-msg");
+  msg.textContent = res.ok ? (data.message || "Password reset successful!") : (data.detail || "Reset failed");
+}
+
+// ==================== CLASSES & FACULTY CATEGORIES ====================
+
+async function loadAcademicClasses() {
+  const res = await fetch("/api/classes");
+  if (!res.ok) return;
+  academicClassesCache = await res.json();
+
+  const optionsHtml = academicClassesCache
+    .map(c => `<option value="${c.name}">${c.name} — ${c.subject}</option>`)
+    .join("");
+
+  const admYearEl = document.getElementById("adm-year");
+  const admDirectYearEl = document.getElementById("adm-direct-year");
+  if (admYearEl && optionsHtml) admYearEl.innerHTML = optionsHtml;
+  if (admDirectYearEl && optionsHtml) admDirectYearEl.innerHTML = optionsHtml;
+
+  const listEl = document.getElementById("ws-classes-list");
+  if (listEl) {
+    listEl.innerHTML = academicClassesCache.map(c => `
+      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
+        <div>
+          <strong>${c.name}</strong> • <span>${c.subject}</span><br/>
+          <small style="color:#6D28D9;">Teacher Screen: ${c.teacher_screen}</small>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteClass(${c.id})">Delete</button>
+      </div>
+    `).join("") || "<p style='font-size:12px;color:#64748B;'>No classes configured yet.</p>";
+  }
+}
+
+async function adminCreateClass(e) {
+  e.preventDefault();
+  const res = await fetch("/api/admin/classes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      name: document.getElementById("cls-name").value.trim(),
+      subject: document.getElementById("cls-subject").value.trim(),
+      teacher_screen: document.getElementById("cls-teacher-screen").value,
+      sort_order: Number(document.getElementById("cls-order").value || 100)
     })
   });
   const data = await res.json();
   if (!res.ok) {
-    alert(data.detail || "OTP reset failed");
+    alert(data.detail || "Failed to save class");
     return;
   }
-  alert(data.message);
-  document.getElementById("auth-otp-view").style.display = "none";
-  document.getElementById("auth-login-view").style.display = "block";
+  e.target.reset();
+  await loadAcademicClasses();
+}
+
+async function adminSeed1To10() {
+  const res = await fetch("/api/admin/classes/seed-1-to-10", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  if (res.ok) {
+    await loadAcademicClasses();
+  }
+}
+
+async function adminDeleteClass(classId) {
+  await fetch(`/api/admin/classes/${classId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  await loadAcademicClasses();
+}
+
+async function loadFacultyCategories() {
+  const res = await fetch("/api/faculty-categories");
+  if (!res.ok) return;
+  facultyCategoriesCache = await res.json();
+
+  const sel = document.getElementById("staff-category");
+  if (sel && facultyCategoriesCache.length) {
+    sel.innerHTML = facultyCategoriesCache.map(r => `<option value="${r.name}">${r.name}</option>`).join("");
+  }
+
+  const listEl = document.getElementById("ws-faculty-categories-list");
+  if (listEl) {
+    listEl.innerHTML = facultyCategoriesCache.map(r => `
+      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;">
+        <div><strong>${r.name}</strong><br/><small style="color:#64748B;">${r.description || ""}</small></div>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteFacultyCategory(${r.id})">Delete</button>
+      </div>
+    `).join("") || "<p style='font-size:12px;color:#64748B;'>No categories yet.</p>";
+  }
+}
+
+async function adminCreateFacultyCategory(e) {
+  e.preventDefault();
+  const res = await fetch("/api/admin/faculty-categories", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({
+      name: document.getElementById("fcat-name").value.trim(),
+      description: document.getElementById("fcat-desc").value.trim()
+    })
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    alert(data.detail || "Failed to add faculty category");
+    return;
+  }
+  e.target.reset();
+  await loadFacultyCategories();
+}
+
+async function adminDeleteFacultyCategory(catId) {
+  await fetch(`/api/admin/faculty-categories/${catId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  await loadFacultyCategories();
+}
+
+// ==================== PUBLIC DATA ====================
+
+async function loadEvents() {
+  const res = await fetch("/api/events");
+  if (!res.ok) return;
+  const rows = await res.json();
+  const hero = rows.find(r => r.featured_in_hero) || rows[0];
+  if (hero) {
+    const banner = document.getElementById("hero-banner");
+    if (banner) {
+      banner.style.backgroundImage = `linear-gradient(90deg, rgba(24,14,52,0.88), rgba(24,14,52,0.45)), url('${hero.image_url}')`;
+      banner.innerHTML = `
+        <div class="hero-content">
+          <div class="hero-tag">${hero.tag || "CAMPUS HIGHLIGHT"}</div>
+          <h2>${hero.title}</h2>
+          <p>${hero.description || ""}</p>
+          <a href="#events-gallery-section" class="btn btn-gold">VIEW CAMPUS EVENTS →</a>
+        </div>
+      `;
+    }
+  }
+  const grid = document.getElementById("events-grid");
+  if (grid) {
+    grid.innerHTML = rows.map(ev => `
+      <div class="event-card">
+        <img src="${ev.image_url}" alt="${ev.title}" />
+        <div class="event-body">
+          <span class="tag-pill">${ev.tag || "Event"}</span>
+          <h4>${ev.title}</h4>
+          <p>${ev.description || ""}</p>
+          <a href="${ev.image_url}" download class="btn btn-outline btn-sm">↓ Download Photo</a>
+        </div>
+      </div>
+    `).join("");
+  }
+}
+
+async function loadCalendar() {
+  const res = await fetch("/api/calendar");
+  if (!res.ok) return;
+  const rows = await res.json();
+  const el = document.getElementById("calendar-list");
+  if (el) {
+    el.innerHTML = rows.map(c => `
+      <div class="list-item">
+        <strong>${c.event_date} • ${c.event_type}</strong>
+        <div>${c.title}</div>
+        <small>${c.details || ""}</small>
+      </div>
+    `).join("");
+  }
+}
+
+async function loadNotices(category = "ALL") {
+  activeNoticeCategory = category;
+  const q = category === "ALL" ? "" : `?category=${encodeURIComponent(category)}`;
+  const res = await fetch(`/api/notices${q}`);
+  if (!res.ok) return;
+  const rows = await res.json();
+  const el = document.getElementById("notices-list");
+  if (el) {
+    el.innerHTML = rows.map(n => `
+      <div class="info-card">
+        <span class="tag-pill">${n.category} • ${n.badge || "NEW"}</span>
+        <h4>${n.title}</h4>
+        <p>${n.description}</p>
+      </div>
+    `).join("");
+  }
+}
+
+function filterNotices(cat, btn) {
+  document.querySelectorAll("#notices-section .chip").forEach(c => c.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  loadNotices(cat);
+}
+
+async function trackAdmissionStatus() {
+  const q = document.getElementById("track-query").value.trim();
+  const box = document.getElementById("track-result");
+  if (!q) return;
+  const res = await fetch(`/api/admissions/track?q=${encodeURIComponent(q)}`);
+  const data = await res.json();
+  if (!res.ok) {
+    box.innerHTML = `<span style="color:#DC2626;">${data.detail || "Not found"}</span>`;
+    return;
+  }
+  box.innerHTML = `
+    <strong>${data.full_name}</strong> (${data.ref_id}) — <b>${data.status}</b><br/>
+    Class/Program: ${data.class_year} • ${data.program}
+    ${data.roll_number ? `<br/><b>Roll ID:</b> ${data.roll_number}` : ""}
+  `;
+}
+
+async function submitInquiry(e) {
+  e.preventDefault();
+  const [dept, code] = document.getElementById("inq-dept").value.split("|");
+  const res = await fetch("/api/inquiries", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      full_name: document.getElementById("inq-name").value.trim(),
+      phone: document.getElementById("inq-phone").value.trim(),
+      department: dept,
+      dept_code: code,
+      class_year: document.getElementById("adm-year").value || "1st Std",
+      program: document.getElementById("inq-program").value.trim(),
+      previous_percentage: document.getElementById("inq-pct").value.trim(),
+      message: document.getElementById("inq-msg").value.trim()
+    })
+  });
+  const data = await res.json();
+  const fb = document.getElementById("inquiry-feedback");
+  if (res.ok) {
+    e.target.reset();
+    fb.innerHTML = `Application submitted! Reference ID: <strong>${data.application_ref}</strong>`;
+  } else {
+    fb.textContent = data.detail || "Submission failed";
+  }
+}
+
+// ==================== STUDENT WORKSPACE ====================
+
+async function refreshStudentWorkspace() {
+  if (!currentStudent) return;
+  document.getElementById("stu-ws-kicker").textContent = `STUDENT PORTAL • ${currentStudent.department.toUpperCase()}`;
+  document.getElementById("stu-ws-title").textContent = `${currentStudent.name} (${currentStudent.roll_id})`;
+
+  const [acadRes, lecRes] = await Promise.all([
+    fetch(`/api/student/academics?roll_id=${encodeURIComponent(currentStudent.roll_id)}`),
+    fetch(`/api/lectures?department=${encodeURIComponent(currentStudent.department)}`)
+  ]);
+  if (acadRes.ok) cachedStudentAcademics = await acadRes.json();
+  if (lecRes.ok) cachedStudentLectures = await lecRes.json();
+
+  renderStudentDashboard();
+}
+
+function setStudentLectureScope(scope) {
+  studentLectureScope = scope;
+  document.getElementById("btn-filter-my-std")?.classList.toggle("active", scope === "std");
+  document.getElementById("btn-filter-all-dept")?.classList.toggle("active", scope === "all");
+  renderStudentDashboard();
+}
+
+function renderStudentDashboard() {
+  const acad = cachedStudentAcademics;
+  if (!acad) return;
+  const s = acad.student;
+  const clsInfo = academicClassesCache.find(c => c.name.toLowerCase() === (s.class_year || "").toLowerCase());
+
+  document.getElementById("stu-digital-pass").innerHTML = `
+    <div>
+      <div class="pass-kicker">PDEA'S BABURAOJI GHOLAP COLLEGE • DIGITAL STUDENT PASS</div>
+      <h3>${s.name}</h3>
+      <p>Roll ID: ${s.roll_id} • Dept: ${s.department} • Class/Std: ${s.class_year} ${clsInfo ? `(${clsInfo.subject})` : ""}</p>
+    </div>
+    <span class="pass-badge">Std: ${s.class_year}</span>
+  `;
+
+  const avgMarks = acad.marks.length
+    ? (acad.marks.reduce((acc, m) => acc + (m.marks_obtained / m.max_marks) * 100, 0) / acad.marks.length).toFixed(1)
+    : "0.0";
+
+  document.getElementById("stu-kpi-row").innerHTML = `
+    <div class="kpi-item"><strong>${acad.attendance.percentage}%</strong><span>Attendance (${acad.attendance.present}/${acad.attendance.total})</span></div>
+    <div class="kpi-item"><strong>${avgMarks}%</strong><span>Internal / Practical Avg</span></div>
+    <div class="kpi-item"><strong>${acad.assignments.length}</strong><span>Active Assignments</span></div>
+    <div class="kpi-item"><strong>${cachedStudentLectures.length}</strong><span>Live Class Call Rooms</span></div>
+  `;
+
+  const filteredLectures = studentLectureScope === "std"
+    ? cachedStudentLectures.filter(l => (l.course_class || "").toLowerCase().includes((s.class_year || "").toLowerCase()))
+    : cachedStudentLectures;
+  const listToShow = filteredLectures.length ? filteredLectures : cachedStudentLectures;
+
+  document.getElementById("stu-lectures-list").innerHTML = listToShow.map(l => `
+    <div class="list-item">
+      <strong>${l.subject}</strong> <span class="tag-pill">${l.course_class}</span>
+      <div>Faculty: ${l.teacher_name} • ${l.time_slot} • ${l.room_no}</div>
+      <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">Google Meet</a>
+        <button type="button" class="btn btn-outline btn-sm" onclick="openStudentDoubtRoom(${l.id}, '${l.subject.replace(/'/g, "\\'")}')">Doubt Room (${l.doubt_count || 0})</button>
+      </div>
+    </div>
+  `).join("") || "<p>No lectures scheduled.</p>";
+
+  document.getElementById("stu-attendance-marks").innerHTML = `
+    ${acad.attendance.records.map(r => `<div class="list-item"><b>${r.subject}</b> • ${r.date} — <span style="color:#059669;">${r.status}</span></div>`).join("")}
+    ${acad.marks.map(m => `<div class="list-item"><b>${m.subject}</b> (${m.exam_type}): <b>${m.marks_obtained} / ${m.max_marks}</b></div>`).join("")}
+  `;
+
+  document.getElementById("stu-assignments-list").innerHTML = acad.assignments.map(w => `
+    <div class="list-item"><strong>${w.title}</strong> (${w.course_class})<br/><small>Due: ${w.due_date} • ${w.description || ""}</small></div>
+  `).join("") || "<p>No assignments.</p>";
+
+  fetch(`/api/materials?department=${encodeURIComponent(s.department)}`)
+    .then(r => r.json())
+    .then(mats => {
+      document.getElementById("stu-materials-list").innerHTML = `<h5>Study Notes</h5>` + mats.map(m => `
+        <div class="list-item"><strong>${m.title}</strong> <small>(${m.course_year})</small><br/><a href="${m.resource_link}" target="_blank">Open / Download Notes</a></div>
+      `).join("");
+    });
+}
+
+async function openStudentDoubtRoom(lectureId, subjectName) {
+  const res = await fetch(`/api/lectures/${lectureId}/doubts`);
+  const data = await res.json();
+  const box = document.getElementById("stu-doubt-box");
+  box.innerHTML = `
+    <h5>Doubt Room: ${subjectName}</h5>
+    <form class="form-grid" onsubmit="submitStudentDoubt(event, ${lectureId})">
+      <input id="dbt-topic" required placeholder="Topic Name *" />
+      <textarea id="dbt-question" required placeholder="Ask your question..."></textarea>
+      <button type="submit" class="btn btn-purple btn-sm">Post Doubt</button>
+    </form>
+    <div style="margin-top:10px;">
+      ${(data.doubts || []).map(d => `
+        <div class="list-item">
+          <b>${d.topic_name}</b>: ${d.question}
+          ${d.teacher_reply ? `<div style="color:#059669;margin-top:4px;"><b>Reply:</b> ${d.teacher_reply}</div>` : `<small> • ${d.status}</small>`}
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+async function submitStudentDoubt(e, lectureId) {
+  e.preventDefault();
+  await fetch(`/api/lectures/${lectureId}/doubts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      student_roll: currentStudent.roll_id,
+      student_name: currentStudent.name,
+      student_class: currentStudent.class_year,
+      topic_name: document.getElementById("dbt-topic").value.trim(),
+      question: document.getElementById("dbt-question").value.trim()
+    })
+  });
+  await openStudentDoubtRoom(lectureId, "Lecture");
 }
 
 // ==================== FACULTY WORKSPACE ====================
-async function copyMeetLink(url) {
-  try {
-    await navigator.clipboard.writeText(url);
-    alert("Google Meet link copy ho gaya!");
-  } catch (e) {
-    prompt("Meeting link copy karein:", url);
-  }
-}
 
 async function refreshFacultyWorkspace() {
-  const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
-  if (stuRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
-  const stuData = await stuRes.json();
-  document.getElementById("fac-stu-count").textContent = stuData.total_students;
-  document.getElementById("ws-faculty-students").innerHTML = stuData.students.map(s => `
-    <div class="list-item" style="font-size:12px;">
-      <strong>${s.roll_number}</strong> • ${s.full_name}<br>
-      <span style="color:#475569;">${s.class_year} (${s.program}) • 📱 ${s.phone}</span>
-    </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No admitted students in your department yet.</p>";
+  if (!currentUser || !authToken) return;
+  const catLabel = currentUser.faculty_category || "Faculty";
+  document.getElementById("fac-ws-kicker").textContent = `FACULTY WORKSPACE • ${catLabel.toUpperCase()} • ${currentUser.department.toUpperCase()}`;
+  document.getElementById("fac-ws-title").textContent = `${currentUser.full_name} — Faculty Dashboard`;
 
-  const lecRes = await fetch(`/api/lectures?department=${encodeURIComponent(currentStaff.department)}`);
-  const lecs = await lecRes.json();
-  document.getElementById("ws-my-lectures").innerHTML = lecs.map(l => {
-    const safeMeetUrl = (l.meeting_link || "https://meet.google.com/new").replace(/'/g, "\\'");
-    return `
-      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <div style="font-size:12px;">
-          <strong>${l.subject}</strong> (${l.course_class})<br>
-          <span style="color:#475569;">🕒 ${l.time_slot} • ${l.teacher_name}</span>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <a href="${l.meeting_link || "https://meet.google.com/new"}" target="_blank" rel="noopener" class="btn btn-purple btn-sm">📹 Start / Join Meet</a>
-          <button type="button" class="btn btn-outline btn-sm" onclick="copyMeetLink('${safeMeetUrl}')">📋 Copy Link</button>
+  const [stuRes, lecRes, dbtRes] = await Promise.all([
+    fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } }),
+    fetch(`/api/lectures?department=${encodeURIComponent(currentUser.department)}`),
+    fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } })
+  ]);
+
+  if (stuRes.ok) {
+    const stuData = await stuRes.json();
+    document.getElementById("fac-students-list").innerHTML = (stuData.students || []).map(s => `
+      <div class="list-item"><strong>${s.full_name}</strong> (${s.roll_number})<br/><small>${s.class_year} • ${s.phone}</small></div>
+    `).join("") || "<p>No admitted students in department.</p>";
+  }
+
+  if (lecRes.ok) {
+    const lecs = await lecRes.json();
+    document.getElementById("fac-lectures-list").innerHTML = lecs.map(l => `
+      <div class="list-item">
+        <strong>${l.subject}</strong> (${l.course_class})<br/><small>${l.time_slot} • ${l.room_no}</small>
+        <div style="margin-top:6px;display:flex;gap:6px;">
+          <a href="${l.meeting_link}" target="_blank" class="btn btn-purple btn-sm">Start / Join Meet</a>
+          <button type="button" class="btn btn-outline btn-sm" onclick="navigator.clipboard?.writeText('${l.meeting_link}')">Copy Link</button>
           <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="facultyDeleteLecture(${l.id})">Delete</button>
         </div>
-      </div>`;
-  }).join("") || "<p style='font-size:13px;color:#64748B;'>Abhi koi lecture scheduled nahi hai.</p>";
+      </div>
+    `).join("");
+  }
 
-  const res = await fetch("/api/staff/doubts", { headers: { Authorization: `Bearer ${authToken}` } });
-  const doubts = await res.json();
-  document.getElementById("ws-doubts-inbox").innerHTML = doubts.map(d => `
-    <div class="list-item">
-      <div style="font-size:11.5px;font-weight:700;color:#4B2882;">${d.subject} • ${d.topic_name} (${d.student_name})</div>
-      <p style="font-weight:600;margin:4px 0;">Q: ${d.question}</p>
-      ${d.status === "Resolved"
-        ? `<div class="alert-banner alert-success" style="margin:0;">✓ Resolved: ${d.teacher_reply}</div>`
-        : `<div style="display:flex;gap:8px;"><input id="rep-${d.id}" placeholder="Write reply..." /><button class="btn btn-purple btn-sm" onclick="replyDoubt(${d.id})">Reply</button></div>`
-      }
-    </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No student doubts yet.</p>";
+  if (dbtRes.ok) {
+    const doubts = await dbtRes.json();
+    document.getElementById("fac-doubts-list").innerHTML = doubts.map(d => `
+      <div class="list-item">
+        <b>${d.student_name}</b> (${d.topic_name}): ${d.question}
+        ${d.teacher_reply ? `<div style="color:#059669;">Reply: ${d.teacher_reply}</div>` : `
+          <div style="display:flex;gap:6px;margin-top:6px;">
+            <input id="reply-inp-${d.id}" placeholder="Write reply..." />
+            <button type="button" class="btn btn-purple btn-sm" onclick="facultyReplyDoubt(${d.id})">Reply</button>
+          </div>
+        `}
+      </div>
+    `).join("") || "<p>No doubts yet.</p>";
+  }
 }
 
 async function facultyCreateLecture(e) {
   e.preventDefault();
-  const res = await fetch("/api/staff/lectures", {
+  await fetch("/api/staff/lectures", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({
       subject: document.getElementById("lec-subject").value.trim(),
       course_class: document.getElementById("lec-class").value.trim(),
-      start_time: document.getElementById("lec-start").value,
-      end_time: document.getElementById("lec-end").value,
+      start_time: document.getElementById("lec-start").value.trim(),
+      end_time: document.getElementById("lec-end").value.trim(),
       room_no: document.getElementById("lec-room").value.trim(),
       meeting_link: document.getElementById("lec-link").value.trim()
     })
   });
-  if (res.ok) {
-    e.target.reset();
-    await refreshFacultyWorkspace();
-    alert("Lecture & Google Meet Call Room published!");
-  }
+  e.target.reset();
+  await refreshFacultyWorkspace();
 }
 
 async function facultyDeleteLecture(id) {
-  await fetch(`/api/staff/lectures/${id}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${authToken}` }
-  });
+  await fetch(`/api/staff/lectures/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
   await refreshFacultyWorkspace();
 }
 
 async function facultyMarkAttendance(e) {
   e.preventDefault();
-  const res = await fetch("/api/staff/attendance", {
+  await fetch("/api/staff/attendance", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({
@@ -849,34 +620,31 @@ async function facultyMarkAttendance(e) {
       status: document.getElementById("att-status").value
     })
   });
-  if (res.ok) {
-    alert("Attendance saved!");
-  }
+  e.target.reset();
+  alert("Attendance saved!");
 }
 
 async function facultyAddMarks(e) {
   e.preventDefault();
-  const res = await fetch("/api/staff/marks", {
+  await fetch("/api/staff/marks", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({
-      student_roll: document.getElementById("mrk-roll").value.trim(),
-      student_name: document.getElementById("mrk-name").value.trim(),
-      course_class: document.getElementById("mrk-class").value.trim(),
-      subject: document.getElementById("mrk-subject").value.trim(),
-      marks_obtained: Number(document.getElementById("mrk-got").value),
-      max_marks: Number(document.getElementById("mrk-max").value || 50)
+      student_roll: document.getElementById("mk-roll").value.trim(),
+      student_name: document.getElementById("mk-name").value.trim(),
+      course_class: document.getElementById("mk-class").value.trim(),
+      subject: document.getElementById("mk-subject").value.trim(),
+      marks_obtained: Number(document.getElementById("mk-obtained").value),
+      max_marks: Number(document.getElementById("mk-max").value || 50)
     })
   });
-  if (res.ok) {
-    e.target.reset();
-    alert("Student marks saved!");
-  }
+  e.target.reset();
+  alert("Marks saved!");
 }
 
 async function facultyCreateAssignment(e) {
   e.preventDefault();
-  const res = await fetch("/api/staff/assignments", {
+  await fetch("/api/staff/assignments", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({
@@ -886,147 +654,137 @@ async function facultyCreateAssignment(e) {
       due_date: document.getElementById("asg-due").value.trim()
     })
   });
-  if (res.ok) {
-    e.target.reset();
-    alert("Assignment published!");
-  }
+  e.target.reset();
+  alert("Assignment published!");
 }
 
-async function facultyUploadMaterial(e) {
+async function facultyPublishNoteLink(e) {
   e.preventDefault();
-  const res = await fetch("/api/staff/materials", {
+  await fetch("/api/staff/materials", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({
-      title: document.getElementById("mat-title").value.trim(),
-      department: currentStaff.department,
-      course_year: document.getElementById("mat-year").value.trim(),
-      subject: document.getElementById("mat-subject").value.trim(),
-      resource_link: document.getElementById("mat-link").value.trim(),
-      notes_summary: document.getElementById("mat-summary").value.trim()
+      title: document.getElementById("nt-title").value.trim(),
+      course_year: document.getElementById("nt-year").value.trim(),
+      subject: document.getElementById("nt-subject").value.trim(),
+      resource_link: document.getElementById("nt-link").value.trim(),
+      notes_summary: document.getElementById("nt-summary").value.trim()
     })
   });
-  if (res.ok) {
-    e.target.reset();
-    alert("Study Notes link published!");
-  }
+  e.target.reset();
+  alert("Study notes published!");
 }
 
-async function facultyUploadMaterialFile(e) {
+async function facultyUploadNoteFile(e) {
   e.preventDefault();
-  const fd = new FormData(e.target);
-  const res = await fetch("/api/staff/materials/upload", {
+  const fd = new FormData();
+  fd.append("title", document.getElementById("ntf-title").value.trim());
+  fd.append("course_year", document.getElementById("ntf-year").value.trim());
+  fd.append("subject", document.getElementById("ntf-subject").value.trim());
+  fd.append("file", document.getElementById("ntf-file").files[0]);
+  await fetch("/api/staff/materials/upload", {
     method: "POST",
     headers: { Authorization: `Bearer ${authToken}` },
     body: fd
   });
-  if (res.ok) {
-    e.target.reset();
-    alert("Study Notes file uploaded!");
-  }
+  e.target.reset();
+  alert("Notes file uploaded!");
 }
 
-async function replyDoubt(id) {
-  const teacher_reply = document.getElementById(`rep-${id}`).value.trim();
-  if (!teacher_reply) return;
-  await fetch(`/api/staff/doubts/${id}/reply`, {
+async function facultyReplyDoubt(doubtId) {
+  const val = document.getElementById(`reply-inp-${doubtId}`)?.value.trim();
+  if (!val) return;
+  await fetch(`/api/staff/doubts/${doubtId}/reply`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-    body: JSON.stringify({ teacher_reply })
+    body: JSON.stringify({ teacher_reply: val })
   });
   await refreshFacultyWorkspace();
 }
 
 // ==================== ADMIN WORKSPACE ====================
+
 async function refreshAdminWorkspace() {
-  const ovRes = await fetch("/api/admin/overview", { headers: { Authorization: `Bearer ${authToken}` } });
-  if (ovRes.status === 401) { logoutActiveSession("Session expire ho gaya hai."); return; }
+  if (!currentUser || !authToken) return;
+  await Promise.all([loadAcademicClasses(), loadFacultyCategories()]);
+
+  const headers = { Authorization: `Bearer ${authToken}` };
+  const [ovRes, stfRes, inqRes, notRes, calRes, evRes] = await Promise.all([
+    fetch("/api/admin/overview", { headers }),
+    fetch("/api/admin/staff", { headers }),
+    fetch("/api/admin/inquiries", { headers }),
+    fetch("/api/notices"),
+    fetch("/api/calendar"),
+    fetch("/api/events")
+  ]);
+
   if (ovRes.ok) {
     const ov = await ovRes.json();
-    document.getElementById("kpi-students").textContent = ov.total_admitted_students;
-    document.getElementById("kpi-pending").textContent = ov.pending_admissions;
-    document.getElementById("kpi-staff").textContent = ov.active_staff;
-    document.getElementById("kpi-doubts").textContent = ov.open_doubts;
+    document.getElementById("admin-kpi-row").innerHTML = `
+      <div class="kpi-item"><strong>${ov.total_admitted_students}</strong><span>Total Admitted Students</span></div>
+      <div class="kpi-item"><strong>${ov.pending_admissions}</strong><span>Pending Admissions</span></div>
+      <div class="kpi-item"><strong>${ov.active_staff}</strong><span>Active Staff</span></div>
+      <div class="kpi-item"><strong>${ov.open_doubts}</strong><span>Open Doubts</span></div>
+    `;
   }
 
-  const stuRes = await fetch("/api/staff/students", { headers: { Authorization: `Bearer ${authToken}` } });
-  const stuData = await stuRes.json();
-  document.getElementById("adm-total-stu-count").textContent = stuData.total_students;
-  document.getElementById("ws-admin-all-students").innerHTML = stuData.students.map(s => `
-    <div class="list-item" style="font-size:12px;">
-      <strong>${s.roll_number}</strong> • ${s.full_name}<br>
-      <span style="color:#475569;">${s.department} (${s.class_year}) • 📱 ${s.phone}</span>
-    </div>`).join("") || "<p style='font-size:13px;color:#64748B;'>No admitted students yet.</p>";
-
-  const stfRes = await fetch("/api/admin/staff", { headers: { Authorization: `Bearer ${authToken}` } });
-  const staffRows = await stfRes.json();
-  document.getElementById("ws-staff-list").innerHTML = staffRows.map(u => `
-    <div class="list-item" style="font-size:12px;">
-      <strong>${u.full_name}</strong> (${u.role.toUpperCase()})<br>
-      <span style="color:#475569;">${u.department} • ${u.email} • 📱 ${u.phone}</span>
-      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-        <input id="newpass-${u.id}" type="text" placeholder="New password (min 6 chars)" style="padding:5px 8px;font-size:11.5px;flex:1;min-width:140px;" />
-        <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id}, '${u.full_name.replace(/'/g, "\\'")}')">Set Password</button>
-        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${u.id})">Delete</button>
+  if (stfRes.ok) {
+    const staff = await stfRes.json();
+    document.getElementById("admin-staff-list").innerHTML = staff.map(u => `
+      <div class="list-item">
+        <strong>${u.full_name}</strong> • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
+        <small>${u.email} • ${u.department}</small>
       </div>
-    </div>`).join("");
+    `).join("");
+  }
 
-  const inqRes = await fetch("/api/admin/inquiries", { headers: { Authorization: `Bearer ${authToken}` } });
-  const rows = await inqRes.json();
-  document.getElementById("ws-inquiries-list").innerHTML = rows.map(r => `
-    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <div style="font-size:12.5px;">
-        <strong>${r.ref}</strong> • ${r.full_name} (${r.program} • ${r.class_year})<br>
-        📱 ${r.phone} ${r.roll_number ? `• <span style="color:#059669;font-weight:700;">Roll: ${r.roll_number}</span>` : ""}
+  if (inqRes.ok) {
+    const inqs = await inqRes.json();
+    const admitted = inqs.filter(i => i.status === "Admitted");
+    document.getElementById("admin-admitted-list").innerHTML = admitted.map(s => `
+      <div class="list-item"><strong>${s.roll_number || s.ref}</strong> • ${s.full_name}<br/><small>${s.department} (${s.class_year}) • ${s.phone}</small></div>
+    `).join("") || "<p>No admitted students yet.</p>";
+
+    document.getElementById("admin-inquiries-list").innerHTML = inqs.map(i => `
+      <div class="list-item">
+        <strong>${i.full_name}</strong> (${i.ref}) — <b>${i.status}</b> • <small>${i.class_year}</small>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-purple btn-sm" onclick="adminUpdateInquiryStatus(${i.id}, 'Admitted')">Approve &amp; Roll No.</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${i.id}, '${i.class_year}')">Promote Class</button>
+        </div>
       </div>
-      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-        <select style="width:auto;" onchange="adminUpdateStatus(${r.id}, this.value)">
-          <option ${r.status === "Pending Review" ? "selected" : ""}>Pending Review</option>
-          <option ${r.status === "Docs Verified" ? "selected" : ""}>Docs Verified</option>
-          <option ${r.status === "Admitted" ? "selected" : ""}>Admitted</option>
-          <option ${r.status === "Rejected" ? "selected" : ""}>Rejected</option>
-        </select>
-        <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${r.id}, '${r.class_year}')">Promote Year</button>
+    `).join("");
+  }
+
+  if (notRes.ok) {
+    const notices = await notRes.json();
+    document.getElementById("admin-notices-list").innerHTML = notices.map(n => `
+      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
+        <span><b>${n.title}</b> (${n.category})</span>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${n.id})">Delete</button>
       </div>
-    </div>`).join("");
+    `).join("");
+  }
 
-  const notRes = await fetch("/api/notices");
-  const notices = await notRes.json();
-  document.getElementById("ws-notices-list").innerHTML = notices.map(n => `
-    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <div style="font-size:12px;"><strong>${n.title}</strong> (${n.category})</div>
-      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteNotice(${n.id})">Delete</button>
-    </div>`).join("");
+  if (calRes.ok) {
+    const cals = await calRes.json();
+    document.getElementById("admin-calendar-list").innerHTML = cals.map(c => `
+      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
+        <span><b>${c.event_date}:</b> ${c.title}</span>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteCalendar(${c.id})">Delete</button>
+      </div>
+    `).join("");
+  }
 
-  const calRes = await fetch("/api/calendar");
-  const cals = await calRes.json();
-  document.getElementById("ws-calendar-list").innerHTML = cals.map(c => `
-    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <div style="font-size:12px;"><strong>${c.title}</strong> (${c.event_date})</div>
-      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteCalendar(${c.id})">Delete</button>
-    </div>`).join("");
-
-  const evRes = await fetch("/api/events");
-  const evs = await evRes.json();
-  document.getElementById("ws-events-list").innerHTML = evs.map(ev => `
-    <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <div style="font-size:12px;"><strong>${ev.title}</strong> (${ev.tag})</div>
-      <button class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteEvent(${ev.id})">Delete</button>
-    </div>`).join("");
-}
-
-async function downloadAdminAdmissionsCsv() {
-  const res = await fetch("/api/admin/inquiries/export.csv", { headers: { Authorization: `Bearer ${authToken}` } });
-  if (!res.ok) return;
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "bgc_admissions_students.csv";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  if (evRes.ok) {
+    const evs = await evRes.json();
+    document.getElementById("admin-events-list").innerHTML = evs.map(ev => `
+      <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;">
+        <span><b>${ev.title}</b></span>
+        <button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteEvent(${ev.id})">Delete</button>
+      </div>
+    `).join("");
+  }
 }
 
 async function adminCreateStaff(e) {
@@ -1038,85 +796,50 @@ async function adminCreateStaff(e) {
       full_name: document.getElementById("stf-name").value.trim(),
       email: document.getElementById("stf-email").value.trim(),
       phone: document.getElementById("stf-phone").value.trim(),
-      password: document.getElementById("stf-pass").value,
+      password: document.getElementById("stf-pass").value.trim(),
       role: document.getElementById("stf-role").value,
-      department: document.getElementById("stf-dept").value
+      faculty_category: document.getElementById("staff-category")?.value || "Assistant Professor",
+      department: document.getElementById("stf-dept").value.trim()
     })
   });
   const data = await res.json();
   if (!res.ok) {
-    alert(data.detail || "Failed to add staff");
+    alert(data.detail || "Failed to create staff");
     return;
   }
   e.target.reset();
   await refreshAdminWorkspace();
-  alert("Teacher / Staff login created successfully!");
 }
 
-async function adminSetStaffPassword(staffId, staffName) {
-  const input = document.getElementById(`newpass-${staffId}`);
-  const new_password = input.value.trim();
-  if (new_password.length < 6) {
-    alert("Password kam se kam 6 characters ka hona chahiye.");
-    return;
-  }
-  const res = await fetch(`/api/admin/staff/${staffId}/password`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-    body: JSON.stringify({ new_password })
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    alert(data.detail || "Failed to update password");
-    return;
-  }
-  input.value = "";
-  alert(`${staffName} ka naya password save ho gaya hai!`);
-}
-
-async function adminDeleteStaff(staffId) {
-  const res = await fetch(`/api/admin/staff/${staffId}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${authToken}` }
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    alert(data.detail || "Delete failed");
-    return;
-  }
-  await refreshAdminWorkspace();
-}
-
-async function adminDirectEnrollStudent(e) {
+async function adminDirectEnroll(e) {
   e.preventDefault();
-  const [program, department, dept_code] = document.getElementById("adm-direct-program").value.split("|");
+  const [dept, code] = document.getElementById("denr-dept").value.split("|");
+  const clsYear = document.getElementById("adm-direct-year").value || "1st Std";
   const createRes = await fetch("/api/inquiries", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      full_name: document.getElementById("adm-direct-name").value.trim(),
-      phone: document.getElementById("adm-direct-phone").value.trim(),
-      department,
-      dept_code,
-      class_year: document.getElementById("adm-direct-year").value,
-      program,
-      previous_percentage: "Office Direct Admission",
-      message: "Enrolled by Office Admin"
+      full_name: document.getElementById("denr-name").value.trim(),
+      phone: document.getElementById("denr-phone").value.trim(),
+      department: dept,
+      dept_code: code,
+      class_year: clsYear,
+      program: `${dept} (${clsYear})`
     })
   });
   const created = await createRes.json();
-  const newId = Number(created.application_ref.split("-").pop());
-  await fetch(`/api/admin/inquiries/${newId}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-    body: JSON.stringify({ status: "Admitted" })
-  });
+  if (created.id) {
+    await fetch(`/api/admin/inquiries/${created.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      body: JSON.stringify({ status: "Admitted", class_year: clsYear })
+    });
+  }
   e.target.reset();
   await refreshAdminWorkspace();
-  alert("Student enrolled & Class Roll Number generated!");
 }
 
-async function adminUpdateStatus(id, status) {
+async function adminUpdateInquiryStatus(id, status) {
   await fetch(`/api/admin/inquiries/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
@@ -1126,8 +849,9 @@ async function adminUpdateStatus(id, status) {
 }
 
 async function adminPromoteYear(id, currentYear) {
-  const nextMap = { FY: "SY", SY: "TY", TY: "PG / Alumni" };
-  const nextYear = nextMap[currentYear] || "SY";
+  const ordered = academicClassesCache.map(c => c.name);
+  const idx = ordered.findIndex(n => n.toLowerCase() === (currentYear || "").toLowerCase());
+  const nextYear = (idx >= 0 && idx + 1 < ordered.length) ? ordered[idx + 1] : "Promoted";
   await fetch(`/api/admin/inquiries/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
@@ -1136,119 +860,130 @@ async function adminPromoteYear(id, currentYear) {
   await refreshAdminWorkspace();
 }
 
+function adminExportCsv() {
+  fetch("/api/admin/inquiries/export.csv", { headers: { Authorization: `Bearer ${authToken}` } })
+    .then(r => r.blob())
+    .then(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "bgc_admissions_students.csv";
+      a.click();
+    });
+}
+
 async function adminCreateNotice(e) {
   e.preventDefault();
-  const res = await fetch("/api/staff/notices", {
+  await fetch("/api/staff/notices", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({
       title: document.getElementById("not-title").value.trim(),
       category: document.getElementById("not-cat").value,
-      description: document.getElementById("not-desc").value.trim(),
-      badge: "NEW"
+      description: document.getElementById("not-desc").value.trim()
     })
   });
-  if (res.ok) {
-    e.target.reset();
-    await refreshAdminWorkspace();
-    await loadNotices();
-    alert("Notice published!");
-  }
+  e.target.reset();
+  await refreshAdminWorkspace();
 }
 
 async function adminDeleteNotice(id) {
-  await fetch(`/api/admin/notices/${id}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${authToken}` }
-  });
+  await fetch(`/api/admin/notices/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
   await refreshAdminWorkspace();
-  await loadNotices();
 }
 
 async function adminCreateCalendar(e) {
   e.preventDefault();
-  const res = await fetch("/api/admin/calendar", {
+  await fetch("/api/admin/calendar", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
     body: JSON.stringify({
       event_date: document.getElementById("cal-date").value.trim(),
-      event_type: document.getElementById("cal-type").value,
+      event_type: document.getElementById("cal-type").value.trim(),
       title: document.getElementById("cal-title").value.trim(),
       details: document.getElementById("cal-details").value.trim()
     })
   });
-  if (res.ok) {
-    e.target.reset();
-    await loadCalendar();
-    await refreshAdminWorkspace();
-    alert("Calendar event added!");
-  }
-}
-
-async function adminDeleteCalendar(id) {
-  await fetch(`/api/admin/calendar/${id}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${authToken}` }
-  });
-  await loadCalendar();
+  e.target.reset();
   await refreshAdminWorkspace();
 }
 
-async function adminUploadEventFile(e) {
+async function adminDeleteCalendar(id) {
+  await fetch(`/api/admin/calendar/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
+  await refreshAdminWorkspace();
+}
+
+async function adminUploadEvent(e) {
   e.preventDefault();
-  const fd = new FormData(e.target);
-  const res = await fetch("/api/admin/events/upload", {
+  const fd = new FormData();
+  fd.append("title", document.getElementById("ev-title").value.trim());
+  fd.append("tag", document.getElementById("ev-tag").value.trim());
+  fd.append("description", document.getElementById("ev-desc").value.trim());
+  fd.append("file", document.getElementById("ev-file").files[0]);
+  await fetch("/api/admin/events/upload", {
     method: "POST",
     headers: { Authorization: `Bearer ${authToken}` },
     body: fd
   });
-  if (res.ok) {
-    e.target.reset();
-    await loadEventsGallery();
-    await refreshAdminWorkspace();
-    alert("Event photo uploaded & added to Gallery!");
-  }
-}
-
-async function adminDeleteEvent(id) {
-  await fetch(`/api/admin/events/${id}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${authToken}` }
-  });
-  await loadEventsGallery();
+  e.target.reset();
   await refreshAdminWorkspace();
 }
 
-function closeModal(id) {
-  document.getElementById(id).classList.remove("open");
+async function adminDeleteEvent(id) {
+  await fetch(`/api/admin/events/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } });
+  await refreshAdminWorkspace();
+}
+
+// ==================== BG-AI CHAT ====================
+
+async function appendChatMessage(text, sender = "bot") {
+  const box = document.getElementById("chat-messages");
+  if (!box) return;
+  const div = document.createElement("div");
+  div.className = `chat-msg ${sender}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendQuickPrompt(prompt) {
+  toggleChatDrawer(true);
+  appendChatMessage(prompt, "user");
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: prompt, history: [] })
+  });
+  const data = await res.json();
+  appendChatMessage(data.reply || data.response || "Please contact BGC office for details.", "bot");
+}
+
+async function sendChatMessage(e) {
+  e.preventDefault();
+  const inp = document.getElementById("chat-input");
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = "";
+  appendChatMessage(text, "user");
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: text, history: [] })
+  });
+  const data = await res.json();
+  appendChatMessage(data.reply || data.response || "Unable to respond right now.", "bot");
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  syncStandaloneAppMode();
-  startIstClock();
-  applyHeroSlide(0);
-  startHeroAutoRotate(4500);
-
-  const heroEl = document.getElementById("hero-section");
-  if (heroEl) {
-    heroEl.addEventListener("mouseenter", () => {
-      if (heroAutoRotateTimer) clearInterval(heroAutoRotateTimer);
-    });
-    heroEl.addEventListener("mouseleave", () => startHeroAutoRotate(4500));
+  renderHeaderControls();
+  await Promise.all([
+    loadAcademicClasses(),
+    loadFacultyCategories(),
+    loadEvents(),
+    loadCalendar(),
+    loadNotices("ALL")
+  ]);
+  if (currentUser || currentStudent) {
+    await openActiveWorkspace();
   }
-
-  document.querySelectorAll('.sub-nav .nav-links a[href^="#"]').forEach((link) => {
-    link.addEventListener("click", () => {
-      link.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-    });
-  });
-
-  renderActiveUserBanner();
-  await Promise.all([loadEventsGallery(), loadCalendar(), loadNotices()]);
-
-  if (currentStudent || (authToken && currentStaff)) {
-    await openActiveRoleDashboard();
-  }
-
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 });
