@@ -2,6 +2,7 @@ import csv
 import io
 import os
 import uuid
+from datetime import datetime, timezone
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
@@ -26,6 +27,7 @@ from app.models import (
     AcademicClass,
     AdmissionInquiry,
     AssignmentItem,
+    AssignmentSubmission,
     AttendanceRecord,
     CampusEventPhoto,
     CampusNotice,
@@ -39,6 +41,8 @@ from app.models import (
 from app.rag_engine import seed_default_knowledge
 from app.schemas import (
     AssignmentCreate,
+    AssignmentSubmissionCreate,
+    AssignmentSubmissionGrade,
     AttendanceCreate,
     CalendarCreate,
     ChatRequest,
@@ -56,6 +60,7 @@ from app.schemas import (
     NoticeCreate,
     StaffCreate,
     StaffPasswordUpdate,
+    StaffUpdate,
     UnifiedLoginRequest,
 )
 
@@ -79,7 +84,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.5.3",
+    version="9.6.0",
 )
 
 app.add_middleware(
@@ -89,6 +94,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _now_ist_str() -> str:
+    return datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC")
 
 
 def _format_slot(start_t: str | None, end_t: str | None, fallback: str | None) -> str:
@@ -198,6 +207,13 @@ def _ensure_missing_columns() -> None:
         ],
         "assignment_items": [
             ("created_at", "VARCHAR(60) DEFAULT ''"),
+        ],
+        "assignment_submissions": [
+            ("submission_link", "VARCHAR(300) DEFAULT ''"),
+            ("notes", "TEXT DEFAULT ''"),
+            ("status", "VARCHAR(40) DEFAULT 'Submitted'"),
+            ("teacher_remark", "VARCHAR(255) DEFAULT ''"),
+            ("submitted_at", "VARCHAR(60) DEFAULT ''"),
         ],
         "academic_classes": [
             ("subject", "VARCHAR(140) DEFAULT 'General Science & Mathematics'"),
@@ -826,6 +842,7 @@ def create_lecture_doubt(
         student_class=(payload.student_class or student.class_year or "").strip(),
         topic_name=payload.topic_name.strip(),
         question=payload.question.strip(),
+        created_at=_now_ist_str(),
     )
     db.add(doubt)
     db.commit()
@@ -924,6 +941,7 @@ def create_inquiry(payload: InquiryCreate, db: Session = Depends(get_db)):
             previous_percentage=(payload.previous_percentage or "").strip(),
             message=(payload.message or "").strip(),
             status="Pending Review",
+            created_at=_now_ist_str(),
         )
         db.add(row)
         db.commit()
@@ -995,6 +1013,14 @@ def get_student_academics(
         if not stu_class or stu_class in (w.course_class or "").strip().lower() or (w.course_class or "").strip().lower() in stu_class
     ]
 
+    submissions = (
+        db.query(AssignmentSubmission)
+        .filter(AssignmentSubmission.student_roll.ilike(roll))
+        .order_by(AssignmentSubmission.id.desc())
+        .all()
+    )
+    sub_by_assign = {s.assignment_id: s for s in submissions}
+
     return {
         "student": {
             "name": student.full_name,
@@ -1039,10 +1065,73 @@ def get_student_academics(
                 "due_date": w.due_date,
                 "description": w.description,
                 "created_by": w.created_by,
+                "submission": (
+                    {
+                        "id": sub_by_assign[w.id].id,
+                        "submission_link": sub_by_assign[w.id].submission_link,
+                        "notes": sub_by_assign[w.id].notes,
+                        "status": sub_by_assign[w.id].status,
+                        "teacher_remark": sub_by_assign[w.id].teacher_remark,
+                        "submitted_at": sub_by_assign[w.id].submitted_at,
+                    }
+                    if w.id in sub_by_assign
+                    else None
+                ),
             }
             for w in assign_rows
         ],
     }
+
+
+@app.post("/api/student/assignments/{assignment_id}/submit")
+def student_submit_assignment(
+    assignment_id: int,
+    payload: AssignmentSubmissionCreate,
+    secret: str = Query(..., min_length=4),
+    db: Session = Depends(get_db),
+):
+    student = _get_verified_student(payload.student_roll, secret, db)
+    assignment = db.query(AssignmentItem).filter(AssignmentItem.id == assignment_id).first()
+    if not assignment:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+
+    clean_link = (payload.submission_link or "").strip()
+    clean_notes = (payload.notes or "").strip()
+    if not clean_link and not clean_notes:
+        raise HTTPException(status_code=400, detail="Provide a submission link or notes before submitting")
+
+    existing = (
+        db.query(AssignmentSubmission)
+        .filter(
+            AssignmentSubmission.assignment_id == assignment_id,
+            AssignmentSubmission.student_roll.ilike(student.roll_number),
+        )
+        .first()
+    )
+    if existing:
+        existing.submission_link = clean_link
+        existing.notes = clean_notes
+        existing.status = "Submitted"
+        existing.submitted_at = _now_ist_str()
+        db.commit()
+        db.refresh(existing)
+        return {"id": existing.id, "status": existing.status, "updated": True}
+
+    sub = AssignmentSubmission(
+        assignment_id=assignment_id,
+        student_roll=student.roll_number,
+        student_name=student.full_name,
+        department=student.department,
+        course_class=student.class_year,
+        submission_link=clean_link,
+        notes=clean_notes,
+        status="Submitted",
+        submitted_at=_now_ist_str(),
+    )
+    db.add(sub)
+    db.commit()
+    db.refresh(sub)
+    return {"id": sub.id, "status": sub.status, "updated": False}
 
 
 # ==================== STAFF & ADMIN ENDPOINTS ====================
@@ -1068,6 +1157,51 @@ def staff_list_students(user: StaffUser = Depends(get_current_staff), db: Sessio
             for s in students
         ],
     }
+
+
+@app.get("/api/staff/assignments/submissions")
+def staff_list_assignment_submissions(user: StaffUser = Depends(get_current_staff), db: Session = Depends(get_db)):
+    assigns = db.query(AssignmentItem).all()
+    assign_map = {a.id: a for a in assigns}
+    subs = db.query(AssignmentSubmission).order_by(AssignmentSubmission.id.desc()).all()
+    items = []
+    for s in subs:
+        if user.role != "admin" and (s.department or "").lower() != (user.department or "").lower():
+            continue
+        a = assign_map.get(s.assignment_id)
+        items.append({
+            "id": s.id,
+            "assignment_id": s.assignment_id,
+            "assignment_title": a.title if a else "Assignment",
+            "subject": a.subject if a else "",
+            "student_roll": s.student_roll,
+            "student_name": s.student_name,
+            "course_class": s.course_class,
+            "submission_link": s.submission_link,
+            "notes": s.notes,
+            "status": s.status,
+            "teacher_remark": s.teacher_remark,
+            "submitted_at": s.submitted_at,
+        })
+    return items
+
+
+@app.post("/api/staff/assignments/submissions/{submission_id}/grade")
+def staff_grade_submission(
+    submission_id: int,
+    payload: AssignmentSubmissionGrade,
+    user: StaffUser = Depends(get_current_staff),
+    db: Session = Depends(get_db),
+):
+    sub = db.query(AssignmentSubmission).filter(AssignmentSubmission.id == submission_id).first()
+    if not sub:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    if user.role != "admin" and (sub.department or "").lower() != (user.department or "").lower():
+        raise HTTPException(status_code=403, detail="Cannot grade submission from another department")
+    sub.status = payload.status.strip() or "Checked"
+    sub.teacher_remark = payload.teacher_remark.strip()
+    db.commit()
+    return {"id": sub.id, "status": sub.status, "teacher_remark": sub.teacher_remark}
 
 
 @app.post("/api/staff/lectures")
@@ -1250,11 +1384,43 @@ def staff_create_notice(payload: NoticeCreate, user: StaffUser = Depends(get_cur
         file_url=(payload.file_url or "").strip(),
         badge=payload.badge.strip() or "NEW",
         posted_by=user.full_name,
+        created_at=_now_ist_str(),
     )
     db.add(row)
     db.commit()
     db.refresh(row)
     return {"id": row.id, "status": "published"}
+
+
+@app.post("/api/staff/notices/upload")
+async def staff_upload_notice_file(
+    title: str = Form(...),
+    category: str = Form("SPPU Exam"),
+    description: str = Form(...),
+    badge: str = Form("NEW"),
+    file: UploadFile = File(...),
+    user: StaffUser = Depends(get_current_staff),
+    db: Session = Depends(get_db),
+):
+    content, ext = await _validate_and_read_upload(file)
+    safe_name = f"notice_{uuid.uuid4().hex[:10]}{ext}"
+    out_path = os.path.join("frontend/uploads", safe_name)
+    with open(out_path, "wb") as f:
+        f.write(content)
+
+    row = CampusNotice(
+        title=title.strip(),
+        category=category.strip(),
+        description=description.strip(),
+        file_url=f"/uploads/{safe_name}",
+        badge=(badge or "NEW").strip(),
+        posted_by=user.full_name,
+        created_at=_now_ist_str(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id, "file_url": row.file_url, "status": "published"}
 
 
 # ==================== ADMIN ENDPOINTS ====================
@@ -1379,6 +1545,34 @@ def admin_create_staff(payload: StaffCreate, user: StaffUser = Depends(require_a
     db.commit()
     db.refresh(staff)
     return {"id": staff.id, "email": staff.email, "faculty_category": staff.faculty_category}
+
+
+@app.patch("/api/admin/staff/{staff_id}")
+def admin_update_staff(staff_id: int, payload: StaffUpdate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    staff = db.query(StaffUser).filter(StaffUser.id == staff_id).first()
+    if not staff:
+        raise HTTPException(status_code=404, detail="Staff user not found")
+
+    if payload.full_name and payload.full_name.strip():
+        staff.full_name = payload.full_name.strip()
+    if payload.phone and payload.phone.strip():
+        staff.phone = payload.phone.strip()
+    if payload.role and payload.role.strip().lower() in {"admin", "faculty"}:
+        staff.role = payload.role.strip().lower()
+    if payload.faculty_category and payload.faculty_category.strip():
+        staff.faculty_category = payload.faculty_category.strip()
+    if payload.department and payload.department.strip():
+        staff.department = payload.department.strip()
+
+    db.commit()
+    db.refresh(staff)
+    return {
+        "id": staff.id,
+        "full_name": staff.full_name,
+        "role": staff.role,
+        "faculty_category": staff.faculty_category,
+        "department": staff.department,
+    }
 
 
 @app.patch("/api/admin/staff/{staff_id}/password")
