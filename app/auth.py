@@ -80,7 +80,7 @@ def request_password_reset_otp(db: Session, email: str, phone: str) -> dict:
 
     user = (
         db.query(StaffUser)
-        .filter(StaffUser.email.ilike(clean_email), StaffUser.is_active == True)  # noqa: E712
+        .filter(StaffUser.email.ilike(clean_email), getattr(StaffUser, "is_active", True) == True)  # noqa: E712
         .first()
     )
     if not user or user.phone.strip() != clean_phone:
