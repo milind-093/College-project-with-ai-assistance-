@@ -57,7 +57,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.2.3",
+    version="9.2.4",
 )
 
 app.add_middleware(
@@ -94,6 +94,9 @@ def _ensure_missing_columns() -> None:
         "campus_event_photos": [
             ("uploaded_by", "VARCHAR(120) DEFAULT 'Admin'"),
         ],
+        "study_materials": [
+            ("uploaded_by", "VARCHAR(120) DEFAULT 'Faculty'"),
+        ],
     }
 
     for table_name, cols in table_column_patches.items():
@@ -108,7 +111,6 @@ def _ensure_missing_columns() -> None:
                 except Exception:
                     pass
 
-    # Backfill ref_code on existing rows & relax legacy NOT NULL constraints if present
     try:
         with engine.begin() as conn:
             conn.execute(
@@ -123,9 +125,25 @@ def _ensure_missing_columns() -> None:
 
     try:
         with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE admission_inquiries ALTER COLUMN email DROP NOT NULL"))
+            conn.execute(
+                text(
+                    "UPDATE study_materials "
+                    "SET uploaded_by = COALESCE(NULLIF(uploaded_by, ''), faculty_name, 'Faculty') "
+                    "WHERE uploaded_by IS NULL OR uploaded_by = ''"
+                )
+            )
     except Exception:
         pass
+
+    for stmt in [
+        "ALTER TABLE admission_inquiries ALTER COLUMN email DROP NOT NULL",
+        "ALTER TABLE study_materials ALTER COLUMN faculty_name DROP NOT NULL",
+    ]:
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(stmt))
+        except Exception:
+            pass
 
 
 def _seed_initial_data(db: Session) -> None:
