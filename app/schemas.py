@@ -126,3 +126,9 @@ class AssignmentCreate(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1)
     history: list[dict] = Field(default_factory=list)
+
+class ClassCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    sort_order: Optional[int] = 100
+    department: Optional[str] = "General"
+    
