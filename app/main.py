@@ -57,7 +57,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.2.2",
+    version="9.2.3",
 )
 
 app.add_middleware(
@@ -81,6 +81,7 @@ def _ensure_missing_columns() -> None:
             ("is_active", "BOOLEAN DEFAULT TRUE"),
         ],
         "admission_inquiries": [
+            ("ref_code", "VARCHAR(40)"),
             ("roll_number", "VARCHAR(50)"),
             ("dept_code", "VARCHAR(20) DEFAULT 'GEN'"),
             ("class_year", "VARCHAR(20) DEFAULT 'FY'"),
@@ -106,6 +107,25 @@ def _ensure_missing_columns() -> None:
                         conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
                 except Exception:
                     pass
+
+    # Backfill ref_code on existing rows & relax legacy NOT NULL constraints if present
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE admission_inquiries "
+                    "SET ref_code = 'BGC-2026-' || LPAD(id::text, 4, '0') "
+                    "WHERE ref_code IS NULL OR ref_code = ''"
+                )
+            )
+    except Exception:
+        pass
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE admission_inquiries ALTER COLUMN email DROP NOT NULL"))
+    except Exception:
+        pass
 
 
 def _seed_initial_data(db: Session) -> None:
