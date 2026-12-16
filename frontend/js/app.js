@@ -9,6 +9,7 @@ let cachedStudentLectures = [];
 let academicClassesCache = [];
 let facultyCategoriesCache = [];
 let chatHistory = [];
+let deferredInstallPrompt = null;
 
 let cachedFacultyStudents = [];
 let cachedFacultySubmissions = [];
@@ -36,6 +37,35 @@ const FALLBACK_FACULTY_CATEGORIES = [
   { id: 5, name: "Lab Instructor / Demonstrator", description: "Practical lab & technical demonstration staff" },
   { id: 6, name: "Visiting / Guest Faculty", description: "Subject specialist & visiting lecturer" }
 ];
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const btn = document.getElementById("install-pwa-btn");
+  if (btn) btn.textContent = "📲 Install App";
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  const btn = document.getElementById("install-pwa-btn");
+  if (btn) btn.textContent = "✅ App Installed";
+});
+
+async function triggerPwaInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice && choice.outcome === "accepted") {
+      deferredInstallPrompt = null;
+    }
+    return;
+  }
+  document.getElementById("pwa-install-modal")?.classList.remove("hidden");
+}
+
+function closePwaInstallModal() {
+  document.getElementById("pwa-install-modal")?.classList.add("hidden");
+}
 
 function escapeHtml(val) {
   return String(val ?? "")
@@ -522,7 +552,10 @@ async function loadEvents() {
           <div class="hero-tag">${escapeHtml(hero.tag || "CAMPUS HIGHLIGHT")}</div>
           <h2>${escapeHtml(hero.title)}</h2>
           <p>${escapeHtml(hero.description || "")}</p>
-          <a href="#events-gallery-section" class="btn btn-gold">VIEW CAMPUS EVENTS →</a>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a href="#events-gallery-section" class="btn btn-gold">VIEW CAMPUS EVENTS →</a>
+            <button type="button" class="btn btn-outline-light" onclick="triggerPwaInstall()">📲 Download Mobile App</button>
+          </div>
         </div>
       `;
     }
