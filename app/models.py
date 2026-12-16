@@ -20,7 +20,7 @@ if "StaffUser" not in Base.registry._class_registry:
         email = Column(String(150), unique=True, index=True, nullable=False)
         phone = Column(String(20), nullable=False)
         password_hash = Column(String(255), nullable=False)
-        role = Column(String(20), default="faculty")  # faculty | admin
+        role = Column(String(20), default="faculty")
         faculty_category = Column(String(100), default="Assistant Professor")
         department = Column(String(100), default="Computer Science")
         is_active = Column(Boolean, default=True)
@@ -75,7 +75,7 @@ if "AdmissionInquiry" not in Base.registry._class_registry:
         program = Column(String(150), nullable=False)
         previous_percentage = Column(String(40), default="")
         message = Column(Text, default="")
-        status = Column(String(40), default="Pending Review")  # Pending Review | Docs Verified | Admitted | Rejected
+        status = Column(String(40), default="Pending Review")
         admin_remark = Column(String(255), default="")
         created_at = Column(String(60), default=now_ist_str)
 else:
@@ -99,7 +99,11 @@ if "LiveLecture" not in Base.registry._class_registry:
         is_active = Column(Boolean, default=True)
         created_at = Column(String(60), default=now_ist_str)
 
-        doubts = relationship("LectureDoubt", back_populates="lecture", cascade="all, delete-orphan")
+        doubts = relationship(
+            "LectureDoubt",
+            primaryjoin="LiveLecture.id == foreign(LectureDoubt.lecture_id)",
+            cascade="all, delete-orphan",
+        )
 else:
     LiveLecture = Base.registry._class_registry["LiveLecture"]
 
@@ -118,10 +122,8 @@ if "LectureDoubt" not in Base.registry._class_registry:
         question = Column(Text, nullable=False)
         teacher_reply = Column(Text, default="")
         replied_by = Column(String(120), default="")
-        status = Column(String(30), default="Open")  # Open | Resolved
+        status = Column(String(30), default="Open")
         created_at = Column(String(60), default=now_ist_str)
-
-        lecture = relationship("LiveLecture", back_populates="doubts")
 else:
     LectureDoubt = Base.registry._class_registry["LectureDoubt"]
 
@@ -165,7 +167,7 @@ if "CampusNotice" not in Base.registry._class_registry:
 
         id = Column(Integer, primary_key=True, index=True)
         title = Column(String(200), nullable=False)
-        category = Column(String(60), default="General")  # SPPU Exam | Admission | Scholarship | General
+        category = Column(String(60), default="General")
         description = Column(Text, nullable=False)
         file_url = Column(String(255), default="")
         badge = Column(String(30), default="NEW")
@@ -206,7 +208,7 @@ if "AttendanceRecord" not in Base.registry._class_registry:
         course_class = Column(String(100), nullable=False)
         subject = Column(String(150), nullable=False)
         attendance_date = Column(String(50), nullable=False)
-        status = Column(String(20), default="Present")  # Present | Absent
+        status = Column(String(20), default="Present")
         marked_by = Column(String(120), nullable=False)
         created_at = Column(String(60), default=now_ist_str)
 else:
