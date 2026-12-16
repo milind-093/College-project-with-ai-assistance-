@@ -14,12 +14,6 @@ def get_ist_now_str() -> str:
     return datetime.now(IST).strftime("%A, %d %b %Y, %I:%M %p IST")
 
 
-def _format_exception(exc: Exception) -> str:
-    exc_name = type(exc).__name__
-    exc_detail = str(exc).strip() or repr(exc)
-    return f"{exc_name}: {exc_detail[:140]}"
-
-
 def _extract_interaction_text(data: dict) -> str:
     if not isinstance(data, dict):
         return ""
@@ -71,11 +65,18 @@ def _extract_interaction_text(data: dict) -> str:
     return ""
 
 
-def _offline_rag_fallback(query: str, retrieved_chunks: list[dict], ist_now: str, diag_note: str = "") -> str:
-    sep = chr(10) + "• "
-    top_facts = sep.join(c["text"] for c in retrieved_chunks[:2])
-    note_line = f"{chr(10)}{chr(10)}[AI Status: {diag_note}]" if diag_note else ""
-    return f"({ist_now}){chr(10)}{chr(10)}• {top_facts}{note_line}"
+def _offline_rag_fallback(retrieved_chunks: list[dict], ist_now: str) -> str:
+    if retrieved_chunks:
+        bullets = chr(10) + "• "
+        top_facts = bullets.join(c["text"] for c in retrieved_chunks[:2])
+        return (
+            f"({ist_now}){chr(10)}{chr(10)}• {top_facts}"
+            f"{chr(10)}{chr(10)}For additional assistance, please contact the college office during working hours."
+        )
+    return (
+        f"({ist_now}){chr(10)}{chr(10)}"
+        "I am unable to reach the online assistant right now. Please contact the college office for help."
+    )
 
 
 async def generate_campus_reply(user_message: str, db: Session, history: list[dict] | None = None) -> dict:
@@ -84,7 +85,7 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
 
     guard = inspect_and_sanitize_input(user_message)
     if not guard.allowed:
-        return {"reply": guard.block_reason, "provider": "Guardrail Shield"}
+        return {"reply": guard.block_reason, "provider": "Campus Guardrail"}
 
     safe_query = guard.sanitized_text
     retrieved = retrieve_relevant_context(safe_query, db, top_k=4)
@@ -105,12 +106,11 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
     recent_turns.append(f"User: {safe_query}")
     combined_input = chr(10).join(recent_turns)
 
-    last_error = ""
     timeout_cfg = httpx.Timeout(30.0, connect=10.0)
 
     if settings.GEMINI_API_KEY and not settings.GEMINI_API_KEY.startswith("your_"):
         candidate_models = []
-        for m in [settings.GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen"]:
+        for m in [settings.GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]:
             if m and m not in candidate_models:
                 candidate_models.append(m)
 
@@ -138,9 +138,8 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
                             payload_json = {}
                         reply_text = _extract_interaction_text(payload_json)
                         if reply_text:
-                            return {"reply": sanitize_output(reply_text), "provider": f"Gemini Interactions ({model_name})"}
+                            return {"reply": sanitize_output(reply_text), "provider": "BG-AI"}
 
-                        # Fallback to :generateContent with same model & header
                         gc_resp = await client.post(
                             f"{GENERATE_CONTENT_BASE}/{model_name}:generateContent",
                             headers=headers,
@@ -153,20 +152,9 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
                         if gc_resp.status_code == 200:
                             gc_text = _extract_interaction_text(gc_resp.json())
                             if gc_text:
-                                return {"reply": sanitize_output(gc_text), "provider": f"Gemini ({model_name})"}
-
-                        keys_info = list(payload_json.keys()) if isinstance(payload_json, dict) else type(payload_json).__name__
-                        last_error = f"200 ({model_name}) empty text; keys={keys_info}"
-                    else:
-                        try:
-                            err_msg = resp.json().get("error", {}).get("message", resp.text[:140])
-                        except Exception:
-                            err_msg = resp.text[:140]
-                        last_error = f"Interactions {resp.status_code} ({model_name}): {err_msg}"
-                except Exception as exc:
-                    last_error = f"Interactions error ({model_name}): {_format_exception(exc)}"
-    else:
-        last_error = "GEMINI_API_KEY missing in environment"
+                                return {"reply": sanitize_output(gc_text), "provider": "BG-AI"}
+                except Exception:
+                    continue
 
     if settings.GROQ_API_KEY and not settings.GROQ_API_KEY.startswith("your_"):
         messages = [{"role": "system", "content": system_instruction}]
@@ -185,13 +173,11 @@ async def generate_campus_reply(user_message: str, db: Session, history: list[di
                 if resp.status_code == 200:
                     raw_text = resp.json()["choices"][0]["message"]["content"].strip()
                     if raw_text:
-                        return {"reply": sanitize_output(raw_text), "provider": f"Groq ({settings.GROQ_MODEL})"}
-                else:
-                    last_error += f" | Groq {resp.status_code}"
-        except Exception as exc:
-            last_error += f" | Groq {_format_exception(exc)}"
+                        return {"reply": sanitize_output(raw_text), "provider": "BG-AI"}
+        except Exception:
+            pass
 
     return {
-        "reply": sanitize_output(_offline_rag_fallback(safe_query, retrieved, ist_now, last_error)),
-        "provider": "Campus Helpdesk (Offline Fallback)",
+        "reply": sanitize_output(_offline_rag_fallback(retrieved, ist_now)),
+        "provider": "Campus Helpdesk",
     }
