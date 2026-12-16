@@ -1,5 +1,5 @@
 from datetime import datetime, timezone, timedelta
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 from app.database import Base
 
@@ -27,10 +27,6 @@ if "StaffUser" not in Base.registry._class_registry:
         created_at = Column(String(60), default=now_ist_str)
 else:
     StaffUser = Base.registry._class_registry["StaffUser"]
-    if not hasattr(StaffUser, "is_active"):
-        StaffUser.is_active = Column(Boolean, default=True)
-    if not hasattr(StaffUser, "faculty_category"):
-        StaffUser.faculty_category = Column(String(100), default="Assistant Professor")
 
 
 if "FacultyCategory" not in Base.registry._class_registry:
@@ -266,7 +262,7 @@ if "PasswordResetOtp" not in Base.registry._class_registry:
         email = Column(String(150), index=True, nullable=False)
         phone = Column(String(20), nullable=False)
         otp_code = Column(String(10), nullable=False)
-        expires_at = Column(DateTime, nullable=False)
+        expires_at = Column(String(60), nullable=False)
         used = Column(Boolean, default=False)
         created_at = Column(String(60), default=now_ist_str)
 else:
@@ -282,7 +278,7 @@ if "OtpRequest" not in Base.registry._class_registry:
         email = Column(String(150), index=True, nullable=False)
         phone = Column(String(20), nullable=False)
         otp_code = Column(String(10), nullable=False)
-        expires_at = Column(DateTime, nullable=False)
+        expires_at = Column(String(60), nullable=False)
         used = Column(Boolean, default=False)
         created_at = Column(String(60), default=now_ist_str)
 else:
