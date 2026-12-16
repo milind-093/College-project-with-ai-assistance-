@@ -472,32 +472,37 @@ async function trackAdmissionStatus() {
 
 async function submitInquiry(e) {
   e.preventDefault();
-  const [dept, code] = document.getElementById("inq-dept").value.split("|");
-  const res = await fetch("/api/inquiries", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      full_name: document.getElementById("inq-name").value.trim(),
-      phone: document.getElementById("inq-phone").value.trim(),
-      department: dept,
-      dept_code: code,
-      class_year: document.getElementById("adm-year").value || "1st Std",
-      program: document.getElementById("inq-program").value.trim(),
-      previous_percentage: document.getElementById("inq-pct").value.trim(),
-      message: document.getElementById("inq-msg").value.trim()
-    })
-  });
-  const data = await safeJson(res);
   const fb = document.getElementById("inquiry-feedback");
-  if (res.ok) {
-    e.target.reset();
-    fb.innerHTML = `Application submitted! Reference ID: <strong>${data.application_ref}</strong>`;
-  } else {
-    fb.textContent = data.detail || "Submission failed";
+  const [dept, code] = document.getElementById("inq-dept").value.split("|");
+  try {
+    const res = await fetch("/api/inquiries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        full_name: document.getElementById("inq-name").value.trim(),
+        phone: document.getElementById("inq-phone").value.trim(),
+        department: dept,
+        dept_code: code,
+        class_year: document.getElementById("adm-year").value || "1st Std",
+        program: document.getElementById("inq-program").value.trim(),
+        previous_percentage: document.getElementById("inq-pct").value.trim(),
+        message: document.getElementById("inq-msg").value.trim()
+      })
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      e.target.reset();
+      if (fb) fb.innerHTML = `<span style="color:#065F46;">Application submitted! Reference ID: <strong>${data.application_ref}</strong></span>`;
+    } else {
+      const detailText = Array.isArray(data.detail)
+        ? data.detail.map(err => `${err.loc?.slice(-1)[0] || "field"}: ${err.msg}`).join(" • ")
+        : (data.detail || `Submission failed (HTTP ${res.status})`);
+      if (fb) fb.innerHTML = `<span style="color:#DC2626;font-weight:600;">${detailText}</span>`;
+    }
+  } catch {
+    if (fb) fb.innerHTML = `<span style="color:#DC2626;font-weight:600;">Network error while submitting application.</span>`;
   }
 }
-
-// ==================== STUDENT WORKSPACE ====================
 
 async function refreshStudentWorkspace() {
   if (!currentStudent) return;
@@ -619,8 +624,6 @@ async function submitStudentDoubt(e, lectureId) {
   });
   await openStudentDoubtRoom(lectureId, "Lecture");
 }
-
-// ==================== FACULTY / TEACHER WORKSPACE (TOP 5 + SEARCH) ====================
 
 function renderFacultyStudentsList(query = "") {
   const q = query.trim().toLowerCase();
@@ -815,8 +818,6 @@ async function facultyReplyDoubt(doubtId) {
   await refreshFacultyWorkspace();
 }
 
-// ==================== ADMIN WORKSPACE (TOP 5 + SEARCH + SET PASSWORD BY ROLL NO. / FACULTY ID) ====================
-
 function renderAdminAdmittedAndInquiries(query = "") {
   const q = query.trim().toLowerCase();
   const admittedAll = cachedAdminInquiries.filter(i => i.status === "Admitted");
@@ -836,8 +837,12 @@ function renderAdminAdmittedAndInquiries(query = "") {
       <input id="admin-adm-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Roll No., Name or Ref ID..." style="margin-bottom:8px;" />
       <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredAdmitted.length} of ${admittedAll.length} admitted students ${q ? "(search active)" : "(Top 5)"}</div>
       ${filteredAdmitted.map(s => `
-        <div class="list-item"><strong>${s.roll_number || s.ref}</strong> • ${s.full_name}<br/><small>${s.department} (${s.class_year}) • ${s.phone}</small></div>
-      `).join("") || "<p>No admitted students matching filter.</p>"}
+        <div class="list-item">
+          <strong>${s.roll_number || s.ref}</strong> • ${s.full_name}<br/>
+          <small>Mobile: ${s.phone} • Dept: ${s.department} • Class/Std: ${s.class_year}</small><br/>
+          <small>Program: ${s.program || "-"} ${s.previous_percentage ? `• Marks: ${s.previous_percentage}` : ""}</small>
+        </div>
+      `).join("") || "<p>No admitted students yet.</p>"}
     `;
   }
 
@@ -847,22 +852,29 @@ function renderAdminAdmittedAndInquiries(query = "") {
         (i.ref || "").toLowerCase().includes(q) ||
         (i.roll_number || "").toLowerCase().includes(q) ||
         (i.phone || "").toLowerCase().includes(q) ||
-        (i.class_year || "").toLowerCase().includes(q)
+        (i.class_year || "").toLowerCase().includes(q) ||
+        (i.department || "").toLowerCase().includes(q)
       )
     : cachedAdminInquiries.slice(0, 5);
 
   const inqEl = document.getElementById("admin-inquiries-list");
   if (inqEl) {
     inqEl.innerHTML = `
-      <input id="admin-inq-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Inquiry / Roll No. / Mobile..." style="margin-bottom:8px;" />
+      <input id="admin-inq-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Student Name, Ref ID, Mobile or Roll No..." style="margin-bottom:8px;" />
       <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredInqs.length} of ${cachedAdminInquiries.length} inquiries/students ${q ? "(search active)" : "(Top 5)"}</div>
       ${filteredInqs.map(i => `
         <div class="list-item">
-          <strong>${i.full_name}</strong> (${i.ref || "N/A"}) — <b>${i.status}</b> • <small>${i.class_year}</small>
+          <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <strong>${i.full_name}</strong>
+            <span class="tag-pill">${i.status}</span>
+          </div>
+          <small><b>Ref:</b> ${i.ref || "N/A"} • <b>Mobile:</b> ${i.phone || "-"}</small><br/>
+          <small><b>Dept:</b> ${i.department || "-"} • <b>Class/Std:</b> ${i.class_year || "-"} • <b>Program:</b> ${i.program || "-"}</small>
+          ${(i.previous_percentage || i.message) ? `<br/><small><b>Details:</b> ${i.previous_percentage || ""} ${i.message ? `— ${i.message}` : ""}</small>` : ""}
           ${i.roll_number ? `<div><small style="color:#4C1D95;"><b>Roll No:</b> ${i.roll_number}</small></div>` : ""}
           <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
             <button type="button" class="btn btn-purple btn-sm" onclick="adminUpdateInquiryStatus(${i.id}, 'Admitted')">Approve &amp; Roll No.</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${i.id}, '${i.class_year}')">Promote Class</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${i.id}, '${(i.class_year || "").replace(/'/g, "\\'")}')">Promote Class</button>
           </div>
         </div>
       `).join("")}
@@ -877,12 +889,21 @@ function renderAdminStaffAndPasswordBox(query = "") {
         (u.full_name || "").toLowerCase().includes(q) ||
         (u.email || "").toLowerCase().includes(q) ||
         (u.department || "").toLowerCase().includes(q) ||
+        (u.faculty_category || "").toLowerCase().includes(q) ||
+        (u.phone || "").toLowerCase().includes(q) ||
         String(u.id).includes(q)
       )
     : cachedAdminStaff.slice(0, 5);
 
   const el = document.getElementById("admin-staff-list");
   if (!el) return;
+
+  const catOptions = (nameVal) => {
+    const base = facultyCategoriesCache.length ? facultyCategoriesCache : FALLBACK_FACULTY_CATEGORIES;
+    const names = base.map(c => c.name);
+    if (nameVal && !names.includes(nameVal)) names.unshift(nameVal);
+    return names.map(n => `<option value="${n}" ${n === nameVal ? "selected" : ""}>${n}</option>`).join("");
+  };
 
   el.innerHTML = `
     <div class="list-item" style="background:#FAF5FF;border-color:#DDD6FE;">
@@ -894,25 +915,66 @@ function renderAdminStaffAndPasswordBox(query = "") {
       </div>
     </div>
 
-    <input id="admin-stf-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminStaffAndPasswordBox(this.value)" placeholder="Search Faculty ID, Email or Name..." style="margin-bottom:8px;" />
-    <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredStaff.length} of ${cachedAdminStaff.length} faculty/staff ${q ? "(search active)" : "(Top 5)"}</div>
+    <input id="admin-stf-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminStaffAndPasswordBox(this.value)" placeholder="Search Teacher Name, ID, Email or Dept..." style="margin-bottom:8px;" />
+    <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredStaff.length} of ${cachedAdminStaff.length} teachers/staff ${q ? "(search active)" : "(Top 5)"}</div>
 
     ${filteredStaff.map(u => `
       <div class="list-item">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
           <div>
             <strong>${u.full_name}</strong> (ID: #${u.id}) • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
-            <small>${u.email} • ${u.department}</small>
+            <small><b>Email:</b> ${u.email} • <b>Mobile:</b> ${u.phone || "-"} • <b>Role:</b> ${u.role}</small>
           </div>
           ${u.email !== currentUser.email ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${u.id})">Delete</button>` : ""}
         </div>
-        <div style="display:flex;gap:6px;margin-top:8px;">
+
+        <div class="form-row-2" style="margin-top:8px;">
+          <input id="edit-stf-name-${u.id}" value="${(u.full_name || "").replace(/"/g, "&quot;")}" placeholder="Teacher Name" />
+          <input id="edit-stf-phone-${u.id}" value="${(u.phone || "").replace(/"/g, "&quot;")}" placeholder="Mobile" />
+        </div>
+        <div class="form-row-2" style="margin-top:6px;">
+          <select id="edit-stf-role-${u.id}">
+            <option value="faculty" ${u.role === "faculty" ? "selected" : ""}>Faculty (Teacher)</option>
+            <option value="admin" ${u.role === "admin" ? "selected" : ""}>Admin</option>
+          </select>
+          <select id="edit-stf-cat-${u.id}">
+            ${catOptions(u.faculty_category || "Assistant Professor")}
+          </select>
+        </div>
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <input id="edit-stf-dept-${u.id}" value="${(u.department || "").replace(/"/g, "&quot;")}" placeholder="Department" />
+          <button type="button" class="btn btn-purple btn-sm" onclick="adminSaveStaffChanges(${u.id})">Save Changes</button>
+        </div>
+
+        <div style="display:flex;gap:6px;margin-top:6px;">
           <input id="new-stf-pass-${u.id}" type="password" placeholder="New password (min 6 chars)" />
           <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id})">Set Password</button>
         </div>
       </div>
     `).join("")}
   `;
+}
+
+async function adminSaveStaffChanges(staffId) {
+  const payload = {
+    full_name: document.getElementById(`edit-stf-name-${staffId}`)?.value.trim(),
+    phone: document.getElementById(`edit-stf-phone-${staffId}`)?.value.trim(),
+    role: document.getElementById(`edit-stf-role-${staffId}`)?.value,
+    faculty_category: document.getElementById(`edit-stf-cat-${staffId}`)?.value,
+    department: document.getElementById(`edit-stf-dept-${staffId}`)?.value.trim()
+  };
+  const res = await fetch(`/api/admin/staff/${staffId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify(payload)
+  });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Failed to update teacher details");
+    return;
+  }
+  alert("Teacher details update ho gaye!");
+  await refreshAdminWorkspace();
 }
 
 async function refreshAdminWorkspace() {
