@@ -6,6 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -57,11 +58,17 @@ from app.schemas import (
     UnifiedLoginRequest,
 )
 
+
+class StudentPasswordUpdate(BaseModel):
+    roll_number: str
+    new_password: str
+
+
 os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.5.2",
+    version="9.5.3",
 )
 
 app.add_middleware(
@@ -1186,6 +1193,27 @@ def admin_set_staff_password(staff_id: int, payload: StaffPasswordUpdate, user: 
     staff.password_hash = hash_password(payload.new_password.strip())
     db.commit()
     return {"updated": True}
+
+
+@app.patch("/api/admin/students/password")
+def admin_set_student_password(payload: StudentPasswordUpdate, user: StaffUser = Depends(require_admin), db: Session = Depends(get_db)):
+    clean_roll = payload.roll_number.strip()
+    clean_secret = payload.new_password.strip()
+    if len(clean_secret) < 4:
+        raise HTTPException(status_code=400, detail="Password / mobile must be at least 4 characters")
+
+    student = (
+        db.query(AdmissionInquiry)
+        .filter(AdmissionInquiry.roll_number.ilike(clean_roll))
+        .order_by(AdmissionInquiry.id.desc())
+        .first()
+    )
+    if not student:
+        raise HTTPException(status_code=404, detail="Student with this Roll Number not found")
+
+    student.phone = clean_secret
+    db.commit()
+    return {"updated": True, "roll_number": student.roll_number}
 
 
 @app.delete("/api/admin/staff/{staff_id}")
