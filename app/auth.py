@@ -12,7 +12,13 @@ from app.config import settings
 from app.models import OtpRequest, StaffUser
 
 IST = timezone(timedelta(hours=5, minutes=30))
-SECRET_KEY = getattr(settings, "SECRET_KEY", None) or os.getenv("SECRET_KEY", "bgc-sangvi-portal-secret-key-2026")
+SECRET_KEY = (
+    getattr(settings, "AUTH_SECRET_KEY", None)
+    or getattr(settings, "SECRET_KEY", None)
+    or os.getenv("AUTH_SECRET_KEY")
+    or os.getenv("SECRET_KEY")
+    or "bgc-sangvi-portal-secret-key-2026"
+)
 OTP_DEMO_MODE = str(getattr(settings, "OTP_DEMO_MODE", None) or os.getenv("OTP_DEMO_MODE", "true")).lower() == "true"
 
 
@@ -81,13 +87,13 @@ def request_password_reset_otp(db: Session, email: str, phone: str) -> dict:
         raise HTTPException(status_code=404, detail="Registered email or mobile number mismatch")
 
     otp_code = f"{random.randint(100000, 999999)}"
-    expires_at = time.time() + 600  # 10 minutes
+    expires_at_dt = datetime.utcnow() + timedelta(minutes=10)
 
     otp_row = OtpRequest(
         email=clean_email,
         phone=clean_phone,
         otp_code=otp_code,
-        expires_at=expires_at,
+        expires_at=expires_at_dt,
         used=False,
     )
     db.add(otp_row)
@@ -121,7 +127,7 @@ def verify_otp_and_reset_password(db: Session, email: str, phone: str, otp: str,
     )
     if not otp_row:
         raise HTTPException(status_code=400, detail="Invalid OTP")
-    if time.time() > float(otp_row.expires_at):
+    if datetime.utcnow() > otp_row.expires_at:
         raise HTTPException(status_code=400, detail="OTP has expired. Please request a new OTP.")
 
     user = (
