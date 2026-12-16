@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#4C1D95" />
   <title>PDEA's Baburaoji Gholap College, Sangvi — Campus Portal</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="stylesheet" href="/css/style.css" />
@@ -18,9 +19,12 @@
           <p>New Sangvi, Pune - 411027 • Affiliated to Savitribai Phule Pune University (SPPU)</p>
         </div>
       </div>
-      <div class="header-actions" id="header-auth-controls">
-        <button type="button" class="btn btn-gold btn-sm" onclick="openLoginModal()">LOGIN</button>
-        <button type="button" class="btn btn-outline-light btn-sm" onclick="toggleChatDrawer(true)">ASK BG-AI</button>
+      <div class="header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" id="install-pwa-btn" class="btn btn-outline-light btn-sm" onclick="triggerPwaInstall()">📲 Install App</button>
+        <div id="header-auth-controls" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-gold btn-sm" onclick="openLoginModal()">LOGIN</button>
+          <button type="button" class="btn btn-outline-light btn-sm" onclick="toggleChatDrawer(true)">ASK BG-AI</button>
+        </div>
       </div>
     </div>
     <nav class="sub-nav">
@@ -39,7 +43,10 @@
         <div class="hero-tag">DBT STAR SCIENCE FEST • DEC 2026</div>
         <h2>National Science &amp; Innovation Exhibition</h2>
         <p>Students presenting working AI, IoT, and analytical science prototypes at Sangvi Campus.</p>
-        <a href="#events-gallery-section" class="btn btn-gold">VIEW CAMPUS EVENTS →</a>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <a href="#events-gallery-section" class="btn btn-gold">VIEW CAMPUS EVENTS →</a>
+          <button type="button" class="btn btn-outline-light" onclick="triggerPwaInstall()">📲 Download Mobile App</button>
+        </div>
       </div>
     </section>
 
@@ -499,6 +506,24 @@
         <div id="otp-status-msg" class="feedback-msg"></div>
         <button type="button" class="link-btn" onclick="showLoginBox()">← Back to Login</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MOBILE APP INSTALL GUIDE MODAL (FOR iOS / DESKTOP / ALREADY INSTALLED) -->
+  <div id="pwa-install-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <button type="button" class="modal-close" onclick="closePwaInstallModal()">✕</button>
+      <h3>📲 Install BGC Sangvi Mobile App</h3>
+      <p class="muted-text">Install this portal on your phone home screen for 1-tap access and offline support:</p>
+      <div class="list-item" style="margin-top:10px;">
+        <strong>Android (Chrome / Edge):</strong><br/>
+        <small>Tap the browser menu <b>⋮</b> (top-right) → select <b>"Install app"</b> or <b>"Add to Home screen"</b>.</small>
+      </div>
+      <div class="list-item" style="margin-top:8px;">
+        <strong>iPhone / iPad (Safari):</strong><br/>
+        <small>Tap the <b>Share icon (↑)</b> at the bottom → scroll down and tap <b>"Add to Home Screen"</b>.</small>
+      </div>
+      <button type="button" class="btn btn-purple btn-sm" style="margin-top:12px;" onclick="closePwaInstallModal()">Got It</button>
     </div>
   </div>
 
