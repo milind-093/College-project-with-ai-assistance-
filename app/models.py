@@ -10,6 +10,10 @@ def now_ist_str() -> str:
     return datetime.now(IST).strftime("%d %b %Y, %I:%M %p IST")
 
 
+def default_otp_expiry_str(minutes: int = 10) -> str:
+    return (datetime.now(IST) + timedelta(minutes=minutes)).isoformat()
+
+
 if "StaffUser" not in Base.registry._class_registry:
     class StaffUser(Base):
         __tablename__ = "staff_users"
@@ -24,6 +28,7 @@ if "StaffUser" not in Base.registry._class_registry:
         faculty_category = Column(String(100), default="Assistant Professor")
         department = Column(String(100), default="Computer Science")
         is_active = Column(Boolean, default=True)
+        must_change_password = Column(Boolean, default=False)
         created_at = Column(String(60), default=now_ist_str)
 else:
     StaffUser = Base.registry._class_registry["StaffUser"]
@@ -69,6 +74,8 @@ if "AdmissionInquiry" not in Base.registry._class_registry:
         full_name = Column(String(120), nullable=False)
         email = Column(String(150), nullable=True)
         phone = Column(String(20), nullable=False)
+        password_hash = Column(String(255), nullable=True)
+        must_change_password = Column(Boolean, default=True)
         department = Column(String(100), nullable=False)
         dept_code = Column(String(20), default="GEN")
         class_year = Column(String(80), default="1st Std")
@@ -263,6 +270,7 @@ if "PasswordResetOtp" not in Base.registry._class_registry:
         phone = Column(String(20), nullable=False)
         otp_code = Column(String(10), nullable=False)
         expires_at = Column(String(60), nullable=False)
+        attempts = Column(Integer, default=0)
         used = Column(Boolean, default=False)
         created_at = Column(String(60), default=now_ist_str)
 else:
@@ -279,6 +287,7 @@ if "OtpRequest" not in Base.registry._class_registry:
         phone = Column(String(20), nullable=False)
         otp_code = Column(String(10), nullable=False)
         expires_at = Column(String(60), nullable=False)
+        attempts = Column(Integer, default=0)
         used = Column(Boolean, default=False)
         created_at = Column(String(60), default=now_ist_str)
 else:
