@@ -6,6 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.ai_service import generate_campus_reply
@@ -17,7 +18,6 @@ from app.auth import (
     request_password_reset_otp,
     verify_otp_and_reset_password,
 )
-from app.config import settings
 from app.database import Base, SessionLocal, engine, get_db
 from app.models import (
     AcademicCalendarEvent,
@@ -31,7 +31,6 @@ from app.models import (
     StaffUser,
     StudentMark,
     StudyMaterial,
-    now_ist_str,
 )
 from app.rag_engine import seed_default_knowledge
 from app.schemas import (
@@ -54,13 +53,11 @@ from app.schemas import (
     UnifiedLoginRequest,
 )
 
-Base.metadata.create_all(bind=engine)
-
 os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.2.0",
+    version="9.2.1",
 )
 
 app.add_middleware(
@@ -78,7 +75,40 @@ def _format_slot(start_t: str | None, end_t: str | None, fallback: str | None) -
     return f"{start_t or '10:00'} - {end_t or '11:00'} IST"
 
 
+def _ensure_missing_columns() -> None:
+    inspector = inspect(engine)
+    table_column_patches = {
+        "staff_users": [
+            ("is_active", "BOOLEAN DEFAULT TRUE"),
+        ],
+        "admission_inquiries": [
+            ("roll_number", "VARCHAR(50)"),
+            ("dept_code", "VARCHAR(20) DEFAULT 'GEN'"),
+            ("class_year", "VARCHAR(20) DEFAULT 'FY'"),
+            ("admin_remark", "VARCHAR(255) DEFAULT ''"),
+        ],
+        "campus_notices": [
+            ("file_url", "VARCHAR(255) DEFAULT ''"),
+            ("posted_by", "VARCHAR(120) DEFAULT 'Admin Office'"),
+        ],
+        "campus_event_photos": [
+            ("uploaded_by", "VARCHAR(120) DEFAULT 'Admin'"),
+        ],
+    }
+
+    with engine.begin() as conn:
+        for table_name, cols in table_column_patches.items():
+            if not inspector.has_table(table_name):
+                continue
+            existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
+            for col_name, col_ddl in cols:
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+
+
 def _seed_initial_data(db: Session) -> None:
+    Base.metadata.create_all(bind=engine)
+    _ensure_missing_columns()
     seed_default_knowledge(db)
 
     if db.query(StaffUser).count() == 0:
