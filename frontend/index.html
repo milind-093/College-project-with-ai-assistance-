@@ -165,6 +165,7 @@
         <h2 id="stu-ws-title">Student Dashboard</h2>
       </div>
       <div class="ws-top-btns">
+        <button type="button" class="btn btn-outline btn-sm" onclick="printStudentReportCard()">🖨 Print ID / Report</button>
         <button type="button" class="btn btn-outline btn-sm" onclick="backToHome()">← Home Page</button>
         <button type="button" class="btn btn-gold btn-sm" onclick="logoutSession()">Logout</button>
       </div>
@@ -207,7 +208,7 @@
         <div id="stu-attendance-marks"></div>
       </div>
       <div class="info-card">
-        <h4>Assignments</h4>
+        <h4>Assignments &amp; Online Submissions</h4>
         <div id="stu-assignments-list"></div>
       </div>
     </div>
@@ -248,7 +249,7 @@
       <div class="ws-card">
         <h4>✅ Mark Class Attendance</h4>
         <form class="form-grid" onsubmit="facultyMarkAttendance(event)">
-          <input id="att-roll" required placeholder="Student Roll ID *" />
+          <input id="att-roll" required placeholder="Student Roll ID (or click Fill on student) *" />
           <input id="att-name" required placeholder="Student Full Name *" />
           <div class="form-row-2">
             <input id="att-class" required placeholder="Class / Std *" />
@@ -291,6 +292,10 @@
           <input id="asg-due" required placeholder="Due Date (e.g., 30 Dec 2026) *" />
           <button type="submit" class="btn btn-purple btn-sm">+ Publish Assignment</button>
         </form>
+      </div>
+      <div class="ws-card">
+        <h4>📥 Student Assignment Submissions</h4>
+        <div id="fac-submissions-list"></div>
       </div>
       <div class="ws-card">
         <h4>📚 Upload Study Notes (Link or PDF/JPG/PNG)</h4>
@@ -420,7 +425,7 @@
       </div>
 
       <div class="ws-card">
-        <h4>📢 Publish &amp; Manage Circulars</h4>
+        <h4>📢 Publish &amp; Manage Circulars (Text or PDF/Image)</h4>
         <form class="form-grid" onsubmit="adminCreateNotice(event)">
           <input id="not-title" required placeholder="Circular / Notice Title *" />
           <select id="not-cat">
@@ -430,6 +435,7 @@
             <option value="General">General</option>
           </select>
           <textarea id="not-desc" required placeholder="Notice details..."></textarea>
+          <input id="not-file" type="file" accept=".pdf,.jpg,.jpeg,.png" />
           <button type="submit" class="btn btn-purple btn-sm">+ Publish Circular</button>
         </form>
         <div id="admin-notices-list" style="margin-top:12px;"></div>
