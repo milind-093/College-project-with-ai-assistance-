@@ -1,11 +1,13 @@
 import csv
 import io
 import os
+import struct
 import uuid
+import zlib
 from datetime import datetime, timezone
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -82,9 +84,55 @@ MAX_UPLOAD_BYTES = max(1, int(settings.MAX_UPLOAD_MB)) * 1024 * 1024
 
 os.makedirs("frontend/uploads", exist_ok=True)
 
+
+def _build_pwa_png(size: int) -> bytes:
+    """Generate a crisp purple-and-gold square PNG icon of `size x size` pixels."""
+    border = max(4, size // 18)
+    inner_border = max(2, size // 42)
+    purple = (76, 29, 149)    # #4C1D95
+    gold = (245, 158, 11)     # #F59E0B
+    deep = (24, 14, 52)       # #180E34
+
+    raw_rows = bytearray()
+    for y in range(size):
+        raw_rows.append(0)  # filter type 0 (None)
+        for x in range(size):
+            near_edge = (
+                x < border or x >= size - border or y < border or y >= size - border
+            )
+            inner_frame = (
+                (border + 2 <= x < border + 2 + inner_border and border + 2 <= y < size - border - 2)
+                or (size - border - 2 - inner_border <= x < size - border - 2 and border + 2 <= y < size - border - 2)
+                or (border + 2 <= y < border + 2 + inner_border and border + 2 <= x < size - border - 2)
+                or (size - border - 2 - inner_border <= y < size - border - 2 and border + 2 <= x < size - border - 2)
+            )
+            is_gold_bar = (
+                abs(y - int(size * 0.52)) <= max(2, size // 48)
+                and int(size * 0.24) <= x <= int(size * 0.76)
+            )
+            if near_edge or is_gold_bar:
+                r, g, b = gold
+            elif inner_frame:
+                r, g, b = deep
+            else:
+                r, g, b = purple
+            raw_rows.extend((r, g, b))
+
+    def _chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack("!I", len(payload)) + tag + payload + struct.pack("!I", crc)
+
+    ihdr = struct.pack("!IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(raw_rows), level=6)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+
+
+ICON_192_BYTES = _build_pwa_png(192)
+ICON_512_BYTES = _build_pwa_png(512)
+
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.6.0",
+    version="9.6.1",
 )
 
 app.add_middleware(
@@ -1777,6 +1825,16 @@ def admin_delete_event(event_id: int, user: StaffUser = Depends(require_admin), 
 
 
 # ==================== STATIC FRONTEND & PWA ====================
+
+@app.get("/icon-192.png")
+def serve_icon_192():
+    return Response(content=ICON_192_BYTES, media_type="image/png")
+
+
+@app.get("/icon-512.png")
+def serve_icon_512():
+    return Response(content=ICON_512_BYTES, media_type="image/png")
+
 
 @app.get("/manifest.webmanifest")
 def serve_manifest():
