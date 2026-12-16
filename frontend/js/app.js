@@ -8,6 +8,10 @@ let cachedStudentLectures = [];
 let academicClassesCache = [];
 let facultyCategoriesCache = [];
 
+let cachedFacultyStudents = [];
+let cachedAdminStaff = [];
+let cachedAdminInquiries = [];
+
 const FALLBACK_CLASSES = [
   { id: 1, name: "1st Std", subject: "English, Marathi & Basic Math", teacher_screen: "Primary Classroom & Attendance", sort_order: 1 },
   { id: 2, name: "2nd Std", subject: "English, Marathi & Number Sense", teacher_screen: "Primary Classroom & Attendance", sort_order: 2 },
@@ -493,6 +497,8 @@ async function submitInquiry(e) {
   }
 }
 
+// ==================== STUDENT WORKSPACE ====================
+
 async function refreshStudentWorkspace() {
   if (!currentStudent) return;
   document.getElementById("stu-ws-kicker").textContent = `STUDENT PORTAL • ${currentStudent.department.toUpperCase()}`;
@@ -614,6 +620,34 @@ async function submitStudentDoubt(e, lectureId) {
   await openStudentDoubtRoom(lectureId, "Lecture");
 }
 
+// ==================== FACULTY / TEACHER WORKSPACE (TOP 5 + SEARCH) ====================
+
+function renderFacultyStudentsList(query = "") {
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? cachedFacultyStudents.filter(s =>
+        (s.full_name || "").toLowerCase().includes(q) ||
+        (s.roll_number || "").toLowerCase().includes(q) ||
+        (s.class_year || "").toLowerCase().includes(q) ||
+        (s.phone || "").toLowerCase().includes(q)
+      )
+    : cachedFacultyStudents.slice(0, 5);
+
+  const el = document.getElementById("fac-students-list");
+  if (!el) return;
+
+  const searchHtml = `
+    <input id="fac-stu-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderFacultyStudentsList(this.value)" placeholder="Search Roll No. or Student Name..." style="margin-bottom:8px;" />
+    <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filtered.length} of ${cachedFacultyStudents.length} students ${q ? "(search active)" : "(Top 5)"}</div>
+  `;
+
+  const itemsHtml = filtered.map(s => `
+    <div class="list-item"><strong>${s.full_name}</strong> (${s.roll_number})<br/><small>${s.class_year} • ${s.phone}</small></div>
+  `).join("") || "<p>No matching students found.</p>";
+
+  el.innerHTML = searchHtml + itemsHtml;
+}
+
 async function refreshFacultyWorkspace() {
   if (!currentUser || !authToken) return;
   const catLabel = currentUser.faculty_category || "Faculty";
@@ -628,9 +662,8 @@ async function refreshFacultyWorkspace() {
 
   if (stuRes.ok) {
     const stuData = await safeJson(stuRes);
-    document.getElementById("fac-students-list").innerHTML = (stuData.students || []).map(s => `
-      <div class="list-item"><strong>${s.full_name}</strong> (${s.roll_number})<br/><small>${s.class_year} • ${s.phone}</small></div>
-    `).join("") || "<p>No admitted students in department.</p>";
+    cachedFacultyStudents = stuData.students || [];
+    renderFacultyStudentsList(document.getElementById("fac-stu-search")?.value || "");
   }
 
   if (lecRes.ok) {
@@ -782,6 +815,106 @@ async function facultyReplyDoubt(doubtId) {
   await refreshFacultyWorkspace();
 }
 
+// ==================== ADMIN WORKSPACE (TOP 5 + SEARCH + SET PASSWORD BY ROLL NO. / FACULTY ID) ====================
+
+function renderAdminAdmittedAndInquiries(query = "") {
+  const q = query.trim().toLowerCase();
+  const admittedAll = cachedAdminInquiries.filter(i => i.status === "Admitted");
+  const filteredAdmitted = q
+    ? admittedAll.filter(s =>
+        (s.full_name || "").toLowerCase().includes(q) ||
+        (s.roll_number || "").toLowerCase().includes(q) ||
+        (s.ref || "").toLowerCase().includes(q) ||
+        (s.class_year || "").toLowerCase().includes(q) ||
+        (s.phone || "").toLowerCase().includes(q)
+      )
+    : admittedAll.slice(0, 5);
+
+  const admEl = document.getElementById("admin-admitted-list");
+  if (admEl) {
+    admEl.innerHTML = `
+      <input id="admin-adm-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Roll No., Name or Ref ID..." style="margin-bottom:8px;" />
+      <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredAdmitted.length} of ${admittedAll.length} admitted students ${q ? "(search active)" : "(Top 5)"}</div>
+      ${filteredAdmitted.map(s => `
+        <div class="list-item"><strong>${s.roll_number || s.ref}</strong> • ${s.full_name}<br/><small>${s.department} (${s.class_year}) • ${s.phone}</small></div>
+      `).join("") || "<p>No admitted students matching filter.</p>"}
+    `;
+  }
+
+  const filteredInqs = q
+    ? cachedAdminInquiries.filter(i =>
+        (i.full_name || "").toLowerCase().includes(q) ||
+        (i.ref || "").toLowerCase().includes(q) ||
+        (i.roll_number || "").toLowerCase().includes(q) ||
+        (i.phone || "").toLowerCase().includes(q) ||
+        (i.class_year || "").toLowerCase().includes(q)
+      )
+    : cachedAdminInquiries.slice(0, 5);
+
+  const inqEl = document.getElementById("admin-inquiries-list");
+  if (inqEl) {
+    inqEl.innerHTML = `
+      <input id="admin-inq-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminAdmittedAndInquiries(this.value)" placeholder="Search Inquiry / Roll No. / Mobile..." style="margin-bottom:8px;" />
+      <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredInqs.length} of ${cachedAdminInquiries.length} inquiries/students ${q ? "(search active)" : "(Top 5)"}</div>
+      ${filteredInqs.map(i => `
+        <div class="list-item">
+          <strong>${i.full_name}</strong> (${i.ref || "N/A"}) — <b>${i.status}</b> • <small>${i.class_year}</small>
+          ${i.roll_number ? `<div><small style="color:#4C1D95;"><b>Roll No:</b> ${i.roll_number}</small></div>` : ""}
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-purple btn-sm" onclick="adminUpdateInquiryStatus(${i.id}, 'Admitted')">Approve &amp; Roll No.</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${i.id}, '${i.class_year}')">Promote Class</button>
+          </div>
+        </div>
+      `).join("")}
+    `;
+  }
+}
+
+function renderAdminStaffAndPasswordBox(query = "") {
+  const q = query.trim().toLowerCase();
+  const filteredStaff = q
+    ? cachedAdminStaff.filter(u =>
+        (u.full_name || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q) ||
+        (u.department || "").toLowerCase().includes(q) ||
+        String(u.id).includes(q)
+      )
+    : cachedAdminStaff.slice(0, 5);
+
+  const el = document.getElementById("admin-staff-list");
+  if (!el) return;
+
+  el.innerHTML = `
+    <div class="list-item" style="background:#FAF5FF;border-color:#DDD6FE;">
+      <strong>Set Password by Student Roll No. or Faculty ID / Email</strong>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+        <input id="quick-reset-id" placeholder="Student Roll No. or Faculty ID/Email" style="flex:1;min-width:160px;" />
+        <input id="quick-reset-pass" type="password" placeholder="New password / mobile" style="flex:1;min-width:140px;" />
+        <button type="button" class="btn btn-gold btn-sm" onclick="adminQuickSetPasswordById()">Set Password</button>
+      </div>
+    </div>
+
+    <input id="admin-stf-search" value="${query.replace(/"/g, "&quot;")}" oninput="renderAdminStaffAndPasswordBox(this.value)" placeholder="Search Faculty ID, Email or Name..." style="margin-bottom:8px;" />
+    <div style="font-size:11px;color:#64748B;margin-bottom:8px;">Showing ${filteredStaff.length} of ${cachedAdminStaff.length} faculty/staff ${q ? "(search active)" : "(Top 5)"}</div>
+
+    ${filteredStaff.map(u => `
+      <div class="list-item">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div>
+            <strong>${u.full_name}</strong> (ID: #${u.id}) • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
+            <small>${u.email} • ${u.department}</small>
+          </div>
+          ${u.email !== currentUser.email ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${u.id})">Delete</button>` : ""}
+        </div>
+        <div style="display:flex;gap:6px;margin-top:8px;">
+          <input id="new-stf-pass-${u.id}" type="password" placeholder="New password (min 6 chars)" />
+          <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id})">Set Password</button>
+        </div>
+      </div>
+    `).join("")}
+  `;
+}
+
 async function refreshAdminWorkspace() {
   if (!currentUser || !authToken) return;
   await Promise.all([loadAcademicClasses(), loadFacultyCategories()]);
@@ -807,40 +940,17 @@ async function refreshAdminWorkspace() {
   }
 
   if (stfRes.ok) {
-    const staff = await safeJson(stfRes);
-    document.getElementById("admin-staff-list").innerHTML = (staff || []).map(u => `
-      <div class="list-item">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-          <div>
-            <strong>${u.full_name}</strong> • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
-            <small>${u.email} • ${u.department}</small>
-          </div>
-          ${u.email !== currentUser.email ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${u.id})">Delete</button>` : ""}
-        </div>
-        <div style="display:flex;gap:6px;margin-top:8px;">
-          <input id="new-stf-pass-${u.id}" type="password" placeholder="New password (min 6 chars)" />
-          <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id})">Set Password</button>
-        </div>
-      </div>
-    `).join("");
+    cachedAdminStaff = (await safeJson(stfRes)) || [];
+    renderAdminStaffAndPasswordBox(document.getElementById("admin-stf-search")?.value || "");
   }
 
   if (inqRes.ok) {
-    const inqs = await safeJson(inqRes);
-    const admitted = (inqs || []).filter(i => i.status === "Admitted");
-    document.getElementById("admin-admitted-list").innerHTML = admitted.map(s => `
-      <div class="list-item"><strong>${s.roll_number || s.ref}</strong> • ${s.full_name}<br/><small>${s.department} (${s.class_year}) • ${s.phone}</small></div>
-    `).join("") || "<p>No admitted students yet.</p>";
-
-    document.getElementById("admin-inquiries-list").innerHTML = (inqs || []).map(i => `
-      <div class="list-item">
-        <strong>${i.full_name}</strong> (${i.ref}) — <b>${i.status}</b> • <small>${i.class_year}</small>
-        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-purple btn-sm" onclick="adminUpdateInquiryStatus(${i.id}, 'Admitted')">Approve &amp; Roll No.</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="adminPromoteYear(${i.id}, '${i.class_year}')">Promote Class</button>
-        </div>
-      </div>
-    `).join("");
+    cachedAdminInquiries = (await safeJson(inqRes)) || [];
+    renderAdminAdmittedAndInquiries(
+      document.getElementById("admin-adm-search")?.value ||
+      document.getElementById("admin-inq-search")?.value ||
+      ""
+    );
   }
 
   if (notRes.ok) {
@@ -872,6 +982,50 @@ async function refreshAdminWorkspace() {
       </div>
     `).join("");
   }
+}
+
+async function adminQuickSetPasswordById() {
+  const idVal = document.getElementById("quick-reset-id")?.value.trim() || "";
+  const passVal = document.getElementById("quick-reset-pass")?.value.trim() || "";
+  if (!idVal || passVal.length < 4) {
+    alert("Student Roll No. / Faculty ID ya Email aur valid new password daalein.");
+    return;
+  }
+
+  if (idVal.includes("@") || /^\d+$/.test(idVal)) {
+    const matchedStaff = cachedAdminStaff.find(
+      u => u.email.toLowerCase() === idVal.toLowerCase() || String(u.id) === idVal.replace(/^#/, "")
+    );
+    if (!matchedStaff) {
+      alert("Faculty ID ya Email nahi mila.");
+      return;
+    }
+    const res = await fetch(`/api/admin/staff/${matchedStaff.id}/password`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+      body: JSON.stringify({ new_password: passVal })
+    });
+    const data = await safeJson(res);
+    if (!res.ok) {
+      alert(data.detail || "Faculty password update failed");
+      return;
+    }
+    alert(`Faculty (${matchedStaff.email}) password update ho gaya!`);
+    return;
+  }
+
+  const res = await fetch("/api/admin/students/password", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({ roll_number: idVal, new_password: passVal })
+  });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Student password update failed");
+    return;
+  }
+  alert(`Student (${data.roll_number}) password/mobile update ho gaya!`);
+  await refreshAdminWorkspace();
 }
 
 async function adminCreateStaff(e) {
