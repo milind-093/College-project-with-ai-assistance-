@@ -506,15 +506,20 @@ textarea:focus {
   border-color: var(--purple-900);
 }
 
-/* Modal & BG-AI Drawer */
-.modal-backdrop {
+/* Modal & BG-AI Center Popup */
+.modal-backdrop,
+.chat-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.65);
+  background: rgba(15, 23, 42, 0.62);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  z-index: 90;
+}
+
+.modal-backdrop {
   z-index: 100;
 }
 
@@ -560,21 +565,25 @@ textarea:focus {
 
 .chat-drawer {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
-  width: min(360px, calc(100vw - 32px));
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 28px));
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
   background: #FFFFFF;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.25);
+  border: 2px solid var(--purple-700);
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(30, 11, 75, 0.35);
   overflow: hidden;
-  z-index: 90;
+  z-index: 95;
 }
 
 .chat-header {
-  background: var(--purple-900);
+  background: linear-gradient(135deg, var(--purple-950), var(--purple-700));
   color: #FFFFFF;
-  padding: 12px 14px;
+  padding: 13px 16px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -585,8 +594,19 @@ textarea:focus {
   color: #FDE68A;
 }
 
+.chat-status-bar {
+  background: #F3E8FF;
+  color: #3B0764;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-bottom: 1px solid #E9D5FF;
+}
+
 .chat-messages {
-  max-height: 240px;
+  flex: 1;
+  min-height: 180px;
+  max-height: 320px;
   overflow-y: auto;
   padding: 12px;
   display: flex;
@@ -596,7 +616,7 @@ textarea:focus {
 }
 
 .chat-msg {
-  padding: 9px 11px;
+  padding: 9px 12px;
   border-radius: 11px;
   font-size: 12.5px;
   max-width: 88%;
@@ -620,6 +640,7 @@ textarea:focus {
   gap: 6px;
   flex-wrap: wrap;
   border-top: 1px solid var(--border);
+  background: #FFFFFF;
 }
 
 .chat-input-row {
@@ -627,6 +648,7 @@ textarea:focus {
   gap: 6px;
   padding: 10px;
   border-top: 1px solid var(--border);
+  background: #FFFFFF;
 }
 
 .site-footer {
