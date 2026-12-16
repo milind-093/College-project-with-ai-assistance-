@@ -61,7 +61,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.5.0",
+    version="9.5.1",
 )
 
 app.add_middleware(
@@ -107,6 +107,10 @@ def _ensure_missing_columns() -> None:
             ("teacher_screen", "VARCHAR(120) DEFAULT 'Live Classroom, Attendance & Doubts'"),
             ("sort_order", "INTEGER DEFAULT 100"),
             ("department", "VARCHAR(100) DEFAULT 'General'"),
+            ("created_by", "VARCHAR(120) DEFAULT 'Admin'"),
+        ],
+        "faculty_categories": [
+            ("description", "VARCHAR(220) DEFAULT 'Teaching & Academic Faculty'"),
             ("created_by", "VARCHAR(120) DEFAULT 'Admin'"),
         ],
     }
@@ -211,7 +215,11 @@ def _seed_default_faculty_categories(db: Session, created_by: str = "System") ->
 
 
 def _seed_initial_data(db: Session) -> None:
-    Base.metadata.create_all(bind=engine)
+    try:
+        Base.metadata.create_all(bind=engine, checkfirst=True)
+    except Exception:
+        pass
+
     _ensure_missing_columns()
     seed_default_knowledge(db)
     _seed_default_classes(db)
