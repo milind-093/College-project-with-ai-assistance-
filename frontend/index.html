@@ -96,8 +96,9 @@
         <div class="info-card">
           <div class="section-kicker">2026-27 ADMISSIONS &amp; PROGRESS</div>
           <h4>Admission Application &amp; Live Status Tracker</h4>
-          <div class="track-box">
-            <input id="track-query" placeholder="Enter Ref ID (BGC-2026-0001) or Mobile" />
+          <div class="track-box" style="flex-wrap:wrap;">
+            <input id="track-ref" placeholder="Reference ID (e.g., BGC-2026-0001)" />
+            <input id="track-phone" placeholder="Registered 10-Digit Mobile" />
             <button type="button" class="btn btn-purple btn-sm" onclick="trackAdmissionStatus()">Track Status</button>
           </div>
           <div id="track-result" class="track-result"></div>
@@ -168,6 +169,18 @@
         <button type="button" class="btn btn-gold btn-sm" onclick="logoutSession()">Logout</button>
       </div>
     </div>
+
+    <div id="stu-force-pass-banner" class="info-card hidden" style="border:2px solid #F59E0B;background:#FFFBEB;margin-bottom:14px;">
+      <h4>Security Notice: Please Set Your New Student Password</h4>
+      <p>For your account security, please replace your initial mobile/default password with a strong personal password (minimum 6 characters).</p>
+      <form class="form-row-2" onsubmit="submitStudentPasswordChange(event)" style="margin-top:8px;">
+        <input id="stu-new-pass" type="password" minlength="6" required placeholder="New Password (min 6 chars) *" />
+        <input id="stu-confirm-pass" type="password" minlength="6" required placeholder="Confirm New Password *" />
+        <button type="submit" class="btn btn-purple btn-sm">Update Student Password</button>
+      </form>
+      <div id="stu-pass-msg" class="feedback-msg"></div>
+    </div>
+
     <div id="stu-digital-pass" class="pass-card"></div>
     <div id="stu-kpi-row" class="kpi-strip"></div>
     <div class="cards-grid-2">
@@ -280,7 +293,7 @@
         </form>
       </div>
       <div class="ws-card">
-        <h4>📚 Upload Study Notes (Link or PDF)</h4>
+        <h4>📚 Upload Study Notes (Link or PDF/JPG/PNG)</h4>
         <form class="form-grid" onsubmit="facultyPublishNoteLink(event)">
           <input id="nt-title" required placeholder="Notes Title *" />
           <div class="form-row-2">
@@ -293,12 +306,12 @@
         </form>
         <hr class="soft-divider" />
         <form class="form-grid" onsubmit="facultyUploadNoteFile(event)">
-          <input id="ntf-title" required placeholder="PDF / File Notes Title *" />
+          <input id="ntf-title" required placeholder="PDF / Image Notes Title *" />
           <div class="form-row-2">
             <input id="ntf-year" required placeholder="Class / Std *" />
             <input id="ntf-subject" required placeholder="Subject *" />
           </div>
-          <input id="ntf-file" type="file" required />
+          <input id="ntf-file" type="file" accept=".pdf,.jpg,.jpeg,.png" required />
           <button type="submit" class="btn btn-gold btn-sm">↑ Upload Notes File</button>
         </form>
       </div>
@@ -370,7 +383,7 @@
           <input id="stf-email" type="email" required placeholder="Email *" />
           <div class="form-row-2">
             <input id="stf-phone" required placeholder="10-Digit Mobile *" />
-            <input id="stf-pass" value="Faculty@BGC2026" required placeholder="Password *" />
+            <input id="stf-pass" required placeholder="Initial Password (min 6 chars) *" />
           </div>
           <div class="form-row-2">
             <select id="stf-role">
@@ -442,7 +455,7 @@
           <input id="ev-title" required placeholder="Event Title *" />
           <input id="ev-tag" value="Science Fest 2026" placeholder="Tag" />
           <input id="ev-desc" placeholder="Caption" />
-          <input id="ev-file" type="file" accept="image/*" required />
+          <input id="ev-file" type="file" accept=".jpg,.jpeg,.png,.pdf" required />
           <button type="submit" class="btn btn-purple btn-sm">Upload Photo</button>
         </form>
         <div id="admin-events-list" style="margin-top:12px;"></div>
@@ -456,10 +469,10 @@
       <button type="button" class="modal-close" onclick="closeLoginModal()">✕</button>
       <div id="login-form-box">
         <h3>Campus Portal Login</h3>
-        <p class="muted-text">Faculty &amp; Admin use Email &amp; Password • Students use Roll ID &amp; Mobile</p>
+        <p class="muted-text">Faculty &amp; Admin use Email &amp; Password • Students use Roll ID &amp; Password</p>
         <form class="form-grid" onsubmit="submitUnifiedLogin(event)">
           <input id="login-identifier" required placeholder="Email (admin@bgc.edu.in) or Roll ID" />
-          <input id="login-secret" type="password" required placeholder="Password or Registered Mobile" />
+          <input id="login-secret" type="password" required placeholder="Password (or initial mobile)" />
           <button type="submit" class="btn btn-purple">Sign In</button>
         </form>
         <button type="button" class="link-btn" onclick="showForgotPasswordBox()">Forgot Password? Reset with OTP</button>
@@ -470,7 +483,7 @@
         <form class="form-grid" onsubmit="requestStaffOtp(event)">
           <input id="otp-email" type="email" required placeholder="Registered Email (faculty.cs@bgc.edu.in)" />
           <input id="otp-phone" required placeholder="Registered Mobile (9823010002)" />
-          <button type="submit" class="btn btn-gold">Send 6-Digit Real-Time OTP</button>
+          <button type="submit" class="btn btn-gold">Send 6-Digit Email OTP</button>
         </form>
         <form id="verify-otp-form" class="form-grid hidden" style="margin-top:12px;" onsubmit="verifyOtpAndReset(event)">
           <input id="otp-code" required placeholder="Enter 6-Digit OTP" />
@@ -513,6 +526,13 @@
     PDEA's Baburaoji Gholap College, New Sangvi, Pune - 411027 • pdeabgcollege.edu.in
   </footer>
 
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+  </script>
   <script src="/js/app.js"></script>
 </body>
 </html>
