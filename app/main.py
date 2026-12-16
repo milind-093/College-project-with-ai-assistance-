@@ -61,7 +61,7 @@ os.makedirs("frontend/uploads", exist_ok=True)
 
 app = FastAPI(
     title="PDEA's Baburaoji Gholap College, Sangvi — Campus Portal API",
-    version="9.5.1",
+    version="9.5.2",
 )
 
 app.add_middleware(
@@ -84,6 +84,7 @@ def _ensure_missing_columns() -> None:
         "staff_users": [
             ("is_active", "BOOLEAN DEFAULT TRUE"),
             ("faculty_category", "VARCHAR(100) DEFAULT 'Assistant Professor'"),
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
         ],
         "admission_inquiries": [
             ("ref_code", "VARCHAR(40)"),
@@ -91,16 +92,38 @@ def _ensure_missing_columns() -> None:
             ("dept_code", "VARCHAR(20) DEFAULT 'GEN'"),
             ("class_year", "VARCHAR(80) DEFAULT '1st Std'"),
             ("admin_remark", "VARCHAR(255) DEFAULT ''"),
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
+        ],
+        "live_lectures": [
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
+        ],
+        "lecture_doubts": [
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
         ],
         "campus_notices": [
             ("file_url", "VARCHAR(255) DEFAULT ''"),
             ("posted_by", "VARCHAR(120) DEFAULT 'Admin Office'"),
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
         ],
         "campus_event_photos": [
             ("uploaded_by", "VARCHAR(120) DEFAULT 'Admin'"),
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
+        ],
+        "academic_calendar_events": [
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
         ],
         "study_materials": [
             ("uploaded_by", "VARCHAR(120) DEFAULT 'Faculty'"),
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
+        ],
+        "attendance_records": [
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
+        ],
+        "student_marks": [
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
+        ],
+        "assignment_items": [
+            ("created_at", "VARCHAR(60) DEFAULT ''"),
         ],
         "academic_classes": [
             ("subject", "VARCHAR(140) DEFAULT 'General Science & Mathematics'"),
