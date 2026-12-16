@@ -1,183 +1,183 @@
-from datetime import datetime, timezone, timedelta
+import os
+import re
 import httpx
 from sqlalchemy.orm import Session
 from app.config import settings
-from app.guardrails import inspect_and_sanitize_input, sanitize_output
-from app.rag_engine import retrieve_relevant_context
-
-IST = timezone(timedelta(hours=5, minutes=30))
-INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
-GENERATE_CONTENT_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-
-
-def get_ist_now_str() -> str:
-    return datetime.now(IST).strftime("%A, %d %b %Y, %I:%M %p IST")
+from app.models import (
+    AcademicCalendarEvent,
+    AcademicClass,
+    CampusNotice,
+    KnowledgeChunk,
+    LiveLecture,
+)
 
 
-def _extract_interaction_text(data: dict) -> str:
-    if not isinstance(data, dict):
-        return ""
+def _detect_website_action(message: str) -> dict | None:
+    q = (message or "").lower()
 
-    if isinstance(data.get("output_text"), str) and data["output_text"].strip():
-        return data["output_text"].strip()
+    if any(k in q for k in ["login", "sign in", "dashboard", "portal kholo", "लॉगिन", "लॉगिन करा"]):
+        return {"type": "open_login", "label": "Open Campus Login"}
 
-    outputs = data.get("outputs")
-    if isinstance(outputs, list):
-        parts = []
-        for item in outputs:
-            if isinstance(item, dict):
-                if isinstance(item.get("text"), str) and item["text"].strip():
-                    parts.append(item["text"].strip())
-                elif isinstance(item.get("content"), list):
-                    for c in item["content"]:
-                        if isinstance(c, dict) and isinstance(c.get("text"), str) and c["text"].strip():
-                            parts.append(c["text"].strip())
-        if parts:
-            return chr(10).join(parts).strip()
+    if any(k in q for k in ["track", "status", "reference id", "ref id", "application status", "ट्रैक", "स्टेटस"]):
+        return {"type": "scroll_section", "target": "admissions-calendar-section", "label": "Go to Admission Tracker"}
 
-    output_obj = data.get("output")
-    if isinstance(output_obj, dict):
-        if isinstance(output_obj.get("text"), str) and output_obj["text"].strip():
-            return output_obj["text"].strip()
-        if isinstance(output_obj.get("content"), list):
-            parts = [
-                c["text"].strip()
-                for c in output_obj["content"]
-                if isinstance(c, dict) and isinstance(c.get("text"), str) and c["text"].strip()
-            ]
-            if parts:
-                return chr(10).join(parts).strip()
+    if any(k in q for k in ["admission", "apply", "enroll", "form", "fees", "प्रवेश", "एडमिशन"]):
+        return {"type": "scroll_section", "target": "admissions-calendar-section", "label": "Open Admission Form"}
 
-    candidates = data.get("candidates")
-    if isinstance(candidates, list) and candidates:
-        cand0 = candidates[0]
-        if isinstance(cand0, dict):
-            content_obj = cand0.get("content", {})
-            if isinstance(content_obj, dict) and isinstance(content_obj.get("parts"), list):
-                parts = [
-                    p["text"].strip()
-                    for p in content_obj["parts"]
-                    if isinstance(p, dict) and isinstance(p.get("text"), str) and p["text"].strip()
-                ]
-                if parts:
-                    return chr(10).join(parts).strip()
+    if any(k in q for k in ["notice", "circular", "exam form", "abc id", "result", "परिपत्रक", "नोटिस"]):
+        return {"type": "scroll_section", "target": "notices-section", "label": "View Live Circulars"}
 
-    return ""
+    if any(k in q for k in ["course", "department", "bcs", "bcom", "bsc", "faculty", "कोर्स", "विभाग"]):
+        return {"type": "scroll_section", "target": "courses-directory-section", "label": "Explore Courses & Faculty"}
+
+    if any(k in q for k in ["event", "gallery", "photo", "fest", "इव्हेंट", "फोटो"]):
+        return {"type": "scroll_section", "target": "events-gallery-section", "label": "View Events Gallery"}
+
+    if any(k in q for k in ["scholarship", "mahadbt", "ebc", "शिष्यवृत्ती", "स्कॉलरशिप"]):
+        return {"type": "scroll_section", "target": "about-scholarships-section", "label": "Scholarship Info"}
+
+    return None
 
 
-def _offline_rag_fallback(retrieved_chunks: list[dict], ist_now: str) -> str:
-    if retrieved_chunks:
-        bullets = chr(10) + "• "
-        top_facts = bullets.join(c["text"] for c in retrieved_chunks[:2])
+def _build_live_campus_context(db: Session, query: str) -> str:
+    q_words = set(re.findall(r"[a-zA-Z0-9\u0900-\u097F]{2,}", (query or "").lower()))
+
+    chunks = db.query(KnowledgeChunk).all()
+    scored_chunks = []
+    for ch in chunks:
+        hay = f"{ch.title} {ch.content}".lower()
+        score = sum(1 for w in q_words if w in hay)
+        scored_chunks.append((score, ch))
+    scored_chunks.sort(key=lambda x: x[0], reverse=True)
+    top_chunks = [c for _, c in scored_chunks[:4]]
+
+    notices = db.query(CampusNotice).order_by(CampusNotice.id.desc()).limit(4).all()
+    events = db.query(AcademicCalendarEvent).order_by(AcademicCalendarEvent.id.desc()).limit(4).all()
+    classes = db.query(AcademicClass).order_by(AcademicClass.sort_order.asc()).limit(12).all()
+    lectures = db.query(LiveLecture).filter(LiveLecture.is_active == True).limit(4).all()  # noqa: E712
+
+    lines = [
+        "INSTITUTE: PDEA's Baburaoji Gholap College, New Sangvi, Pune - 411027 (Affiliated to SPPU).",
+    ]
+
+    if top_chunks:
+        lines.append("CAMPUS KNOWLEDGE BASE:")
+        for c in top_chunks:
+            lines.append(f"- {c.title}: {c.content}")
+
+    if classes:
+        cls_names = ", ".join(c.name for c in classes)
+        lines.append(f"ACTIVE CLASSES / STANDARDS: {cls_names}")
+
+    if notices:
+        lines.append("LATEST CIRCULARS & NOTICES:")
+        for n in notices:
+            lines.append(f"- [{n.category}] {n.title}: {n.description}")
+
+    if events:
+        lines.append("UPCOMING ACADEMIC CALENDAR:")
+        for ev in events:
+            lines.append(f"- {ev.event_date} ({ev.event_type}): {ev.title} — {ev.details}")
+
+    if lectures:
+        lines.append("ACTIVE LIVE LECTURES:")
+        for l in lectures:
+            lines.append(f"- {l.subject} ({l.course_class}) by {l.teacher_name} at {l.time_slot}")
+
+    return "\n".join(lines)
+
+
+def _fallback_campus_reply(message: str, context_text: str) -> str:
+    q = (message or "").lower()
+    if any(k in q for k in ["document", "admission", "प्रवेश", "कागदपत्रे", "दस्तावेज"]):
         return (
-            f"({ist_now}){chr(10)}{chr(10)}• {top_facts}"
-            f"{chr(10)}{chr(10)}For additional assistance, please contact the college office during working hours."
+            "For BGC Sangvi admissions, keep your 10th/12th marksheet, Leaving Certificate (LC/TC), "
+            "Aadhaar card, passport-size photos, ABC ID, and Caste/Income/Domicile certificates (if applicable) ready. "
+            "You can submit your inquiry in the Admissions section on this page and track it using your BGC-2026 reference ID."
+        )
+    if any(k in q for k in ["scholarship", "mahadbt", "ebc", "शिष्यवृत्ती", "स्कॉलरशिप"]):
+        return (
+            "Eligible students at Baburaoji Gholap College can apply through the MahaDBT portal for Post-Matric "
+            "Scholarships and EBC schemes. Ensure Aadhaar bank seeding, income certificate, and biometric verification "
+            "at Admin Block Counter 3 before the deadline."
+        )
+    if any(k in q for k in ["course", "bcs", "bcom", "bsc", "department", "कोर्स"]):
+        return (
+            "BGC Sangvi offers 35+ UG, PG, B.Voc, and SPPU Ph.D. programs across Computer Science (BCS/M.Sc.), "
+            "Commerce (B.Com NEP Honours/M.Com), Science (Chemistry, Biotech), and Arts & Humanities, along with 1st to 10th Std modules."
+        )
+    if any(k in q for k in ["exam", "sppu", "abc id", "circular", "notice", "परीक्षा"]):
+        return (
+            "Students must link their DigiLocker ABC ID on their SPPU student profile before submitting semester exam forms. "
+            "Check the Live SPPU Circulars section below for the latest dates and PDF attachments."
         )
     return (
-        f"({ist_now}){chr(10)}{chr(10)}"
-        "I am unable to reach the online assistant right now. Please contact the college office for help."
+        "Namaskar! Welcome to PDEA's Baburaoji Gholap College, New Sangvi, Pune. "
+        "I can help you with admissions, application tracking, courses, MahaDBT scholarships, SPPU exam circulars, and portal login."
     )
 
 
-async def generate_campus_reply(user_message: str, db: Session, history: list[dict] | None = None) -> dict:
-    history = history or []
-    ist_now = get_ist_now_str()
+async def generate_campus_reply(message: str, db: Session, history: list[dict] | None = None) -> dict:
+    clean_msg = (message or "").strip()
+    if not clean_msg:
+        return {"reply": "Please type a question about BGC Sangvi campus.", "action": None}
 
-    guard = inspect_and_sanitize_input(user_message)
-    if not guard.allowed:
-        return {"reply": guard.block_reason, "provider": "Campus Guardrail"}
+    context_text = _build_live_campus_context(db, clean_msg)
+    action = _detect_website_action(clean_msg)
+    api_key = (settings.GEMINI_API_KEY or os.getenv("GEMINI_API_KEY", "")).strip()
 
-    safe_query = guard.sanitized_text
-    retrieved = retrieve_relevant_context(safe_query, db, top_k=4)
-    rag_context_block = chr(10).join(f"[{c['source']}] {c['text']}" for c in retrieved)
-
-    system_instruction = (
-        f"You are BG-AI, the helpful virtual assistant for PDEA's Baburaoji Gholap College, Sangvi, Pune "
-        f"(pdeabgcollege.edu.in), affiliated with SPPU. Current Live Date & Time: {ist_now}. "
-        f"Reply directly and clearly in the user's language (English, Hindi, Marathi, or Hinglish). "
-        f"Prioritize campus knowledge for college queries and give clear educational answers for other queries. "
-        f"Never expose Aadhaar, PAN, or private phone numbers.\n\nRETRIEVED CAMPUS KNOWLEDGE:\n{rag_context_block}"
-    )
-
-    recent_turns = []
-    for turn in history[-6:]:
-        role = "User" if turn.get("role") == "user" else "Assistant"
-        recent_turns.append(f"{role}: {str(turn.get('content', ''))}")
-    recent_turns.append(f"User: {safe_query}")
-    combined_input = chr(10).join(recent_turns)
-
-    timeout_cfg = httpx.Timeout(30.0, connect=10.0)
-
-    if settings.GEMINI_API_KEY and not settings.GEMINI_API_KEY.startswith("your_"):
-        candidate_models = []
-        for m in [settings.GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]:
-            if m and m not in candidate_models:
-                candidate_models.append(m)
-
-        headers = {
-            "Content-Type": "application/json",
-            "x-goog-api-key": settings.GEMINI_API_KEY,
+    if not api_key:
+        return {
+            "reply": _fallback_campus_reply(clean_msg, context_text),
+            "action": action,
+            "source": "campus_kb",
         }
 
-        async with httpx.AsyncClient(timeout=timeout_cfg) as client:
-            for model_name in candidate_models:
-                try:
-                    resp = await client.post(
-                        INTERACTIONS_URL,
-                        headers=headers,
-                        json={
-                            "model": model_name,
-                            "system_instruction": system_instruction,
-                            "input": combined_input,
-                        },
-                    )
-                    if resp.status_code == 200:
-                        try:
-                            payload_json = resp.json()
-                        except Exception:
-                            payload_json = {}
-                        reply_text = _extract_interaction_text(payload_json)
-                        if reply_text:
-                            return {"reply": sanitize_output(reply_text), "provider": "BG-AI"}
+    system_prompt = (
+        "You are BG-AI, the official bilingual/trilingual campus assistant for PDEA's Baburaoji Gholap College, "
+        "New Sangvi, Pune (affiliated to SPPU). Reply in the same language as the user (English, Hindi, or Marathi). "
+        "Keep answers accurate, concise (3-5 lines), warm, and grounded strictly in the provided live campus context.\n\n"
+        f"{context_text}"
+    )
 
-                        gc_resp = await client.post(
-                            f"{GENERATE_CONTENT_BASE}/{model_name}:generateContent",
-                            headers=headers,
-                            json={
-                                "systemInstruction": {"parts": [{"text": system_instruction}]},
-                                "contents": [{"role": "user", "parts": [{"text": combined_input}]}],
-                                "generationConfig": {"temperature": 0.4, "maxOutputTokens": 800},
-                            },
-                        )
-                        if gc_resp.status_code == 200:
-                            gc_text = _extract_interaction_text(gc_resp.json())
-                            if gc_text:
-                                return {"reply": sanitize_output(gc_text), "provider": "BG-AI"}
-                except Exception:
-                    continue
+    contents = []
+    for item in (history or [])[-6:]:
+        role = "model" if item.get("role") in {"bot", "model", "assistant"} else "user"
+        txt = str(item.get("text") or item.get("content") or "").strip()
+        if txt:
+            contents.append({"role": role, "parts": [{"text": txt}]})
+    contents.append({"role": "user", "parts": [{"text": clean_msg}]})
 
-    if settings.GROQ_API_KEY and not settings.GROQ_API_KEY.startswith("your_"):
-        messages = [{"role": "system", "content": system_instruction}]
-        for turn in history[-6:]:
-            role = "user" if turn.get("role") == "user" else "assistant"
-            messages.append({"role": role, "content": str(turn.get("content", ""))})
-        messages.append({"role": "user", "content": safe_query})
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"gemini-2.0-flash:generateContent?key={api_key}"
+    )
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 350},
+    }
 
-        try:
-            async with httpx.AsyncClient(timeout=timeout_cfg) as client:
-                resp = await client.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.GROQ_API_KEY}", "Content-Type": "application/json"},
-                    json={"model": settings.GROQ_MODEL, "messages": messages, "temperature": 0.4, "max_tokens": 800},
-                )
-                if resp.status_code == 200:
-                    raw_text = resp.json()["choices"][0]["message"]["content"].strip()
-                    if raw_text:
-                        return {"reply": sanitize_output(raw_text), "provider": "BG-AI"}
-        except Exception:
-            pass
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(url, json=payload)
+            if resp.status_code == 200:
+                data = resp.json()
+                candidates = data.get("candidates") or []
+                if candidates:
+                    parts = candidates[0].get("content", {}).get("parts") or []
+                    reply_text = "".join(p.get("text", "") for p in parts).strip()
+                    if reply_text:
+                        return {
+                            "reply": reply_text,
+                            "action": action,
+                            "source": "gemini_live",
+                        }
+    except Exception:
+        pass
 
     return {
-        "reply": sanitize_output(_offline_rag_fallback(retrieved, ist_now)),
-        "provider": "Campus Helpdesk",
+        "reply": _fallback_campus_reply(clean_msg, context_text),
+        "action": action,
+        "source": "campus_kb_fallback",
     }
