@@ -73,9 +73,18 @@ function showForgotPasswordBox() {
 
 function toggleChatDrawer(open) {
   const drawer = document.getElementById("bg-ai-drawer");
+  const backdrop = document.getElementById("bg-ai-backdrop");
+  const statusEl = document.getElementById("bg-ai-status");
   if (!drawer) return;
-  if (typeof open === "boolean") drawer.classList.toggle("hidden", !open);
-  else drawer.classList.toggle("hidden");
+
+  const shouldOpen = typeof open === "boolean" ? open : drawer.classList.contains("hidden");
+  drawer.classList.toggle("hidden", !shouldOpen);
+  if (backdrop) backdrop.classList.toggle("hidden", !shouldOpen);
+
+  if (shouldOpen) {
+    if (statusEl) statusEl.textContent = "BG-AI Assistant open • Ask anything about BGC Sangvi";
+    setTimeout(() => document.getElementById("chat-input")?.focus(), 50);
+  }
 }
 
 function renderHeaderControls() {
@@ -801,8 +810,17 @@ async function refreshAdminWorkspace() {
     const staff = await safeJson(stfRes);
     document.getElementById("admin-staff-list").innerHTML = (staff || []).map(u => `
       <div class="list-item">
-        <strong>${u.full_name}</strong> • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
-        <small>${u.email} • ${u.department}</small>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <div>
+            <strong>${u.full_name}</strong> • <span class="tag-pill">${u.faculty_category || u.role}</span><br/>
+            <small>${u.email} • ${u.department}</small>
+          </div>
+          ${u.email !== currentUser.email ? `<button type="button" class="btn btn-outline btn-sm" style="color:#DC2626;" onclick="adminDeleteStaff(${u.id})">Delete</button>` : ""}
+        </div>
+        <div style="display:flex;gap:6px;margin-top:8px;">
+          <input id="new-stf-pass-${u.id}" type="password" placeholder="New password (min 6 chars)" />
+          <button type="button" class="btn btn-gold btn-sm" onclick="adminSetStaffPassword(${u.id})">Set Password</button>
+        </div>
       </div>
     `).join("");
   }
@@ -877,6 +895,40 @@ async function adminCreateStaff(e) {
     return;
   }
   e.target.reset();
+  await refreshAdminWorkspace();
+}
+
+async function adminSetStaffPassword(staffId) {
+  const inp = document.getElementById(`new-stf-pass-${staffId}`);
+  const newPassword = inp?.value.trim() || "";
+  if (newPassword.length < 6) {
+    alert("Kam se kam 6 characters ka password daalein.");
+    return;
+  }
+  const res = await fetch(`/api/admin/staff/${staffId}/password`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+    body: JSON.stringify({ new_password: newPassword })
+  });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Password update failed");
+    return;
+  }
+  inp.value = "";
+  alert("Password update ho gaya!");
+}
+
+async function adminDeleteStaff(staffId) {
+  const res = await fetch(`/api/admin/staff/${staffId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${authToken}` }
+  });
+  const data = await safeJson(res);
+  if (!res.ok) {
+    alert(data.detail || "Delete failed");
+    return;
+  }
   await refreshAdminWorkspace();
 }
 
